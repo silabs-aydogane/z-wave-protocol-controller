@@ -84,7 +84,7 @@ namespace zwave_component
                             return -1;
                         }
                     }
-                    return count;
+                    return count == 0 ? -1 : static_cast<int>(count);
                 }
 
                 sl_status_t reconnect() override
