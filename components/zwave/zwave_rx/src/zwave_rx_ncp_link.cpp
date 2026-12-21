@@ -16,6 +16,7 @@
 #include <sys/poll.h>
 #include <unistd.h>
 #include <errno.h>
+#include <chrono>
 
 extern zwave_component::zwave_rx_process *zwave_rx_process_instance;
 
@@ -23,6 +24,9 @@ namespace zwave_component
 {
     namespace
     {
+        // Bounds a single write() call so a full TTY buffer or a stuck bootloader cannot hang this call forever.
+        constexpr std::chrono::seconds write_timeout {5};
+
         class ncp_link_impl : public ncp_link
         {
             public:
@@ -45,17 +49,41 @@ namespace zwave_component
                     if (zwave_rx_process_instance == nullptr) {
                         return SL_STATUS_FAIL;
                     }
-                    const int fd = zwave_rx_process_instance->connection_fd();
-                    size_t done  = 0;
+                    const int fd        = zwave_rx_process_instance->connection_fd();
+                    const auto deadline = std::chrono::steady_clock::now() + write_timeout;
+                    size_t done         = 0;
                     while (done < length) {
-                        ssize_t written = ::write(fd, data + done, length - done);
-                        if (written < 0) {
+                        const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
+                        if (remaining.count() <= 0) {
+                            return SL_STATUS_TIMEOUT;
+                        }
+                        // Wait for room in the TTY output buffer so a stuck bootloader cannot block here forever.
+                        pollfd pfd       = {fd, POLLOUT, 0};
+                        const int result = poll(&pfd, 1, static_cast<int>(remaining.count()));
+                        if (result < 0) {
                             if (errno == EINTR) {
                                 continue;
                             }
                             return SL_STATUS_FAIL;
                         }
-                        done += written;
+                        if (result == 0) {
+                            return SL_STATUS_TIMEOUT;
+                        }
+                        if ((pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
+                            return SL_STATUS_FAIL;
+                        }
+                        const ssize_t written = ::write(fd, data + done, length - done);
+                        if (written < 0) {
+                            if (errno == EINTR || errno == EAGAIN) {
+                                continue;
+                            }
+                            return SL_STATUS_FAIL;
+                        }
+                        if (written == 0) {
+                            // Mirrors zwapi_serial_put_buffer: a zero-length write means the connection is gone.
+                            return SL_STATUS_FAIL;
+                        }
+                        done += static_cast<size_t>(written);
                     }
                     return SL_STATUS_OK;
                 }
