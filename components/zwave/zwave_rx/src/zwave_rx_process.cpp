@@ -108,7 +108,9 @@ namespace zwave_component
     sl_status_t zwave_rx_process::enter_bootloader()
     {
         // Recovery owns connection-loss reporting from this command onward.
-        reconnecting      = true;
+        reconnecting = true;
+        // Sends and suspends Serial API reads under the same session mutex, so
+        // an in-flight RX poll cannot consume menu bytes before release_port().
         const auto status = zwapi_enable_auto_program_mode();
         return status == SL_STATUS_OK ? release_port() : status;
     }
@@ -215,6 +217,13 @@ namespace zwave_component
         int poll_result = poll(&pfd, 1, should_poll ? 0 : 100);
 
         if (should_stop() || threading::threading::is_kill_switch_activated()) {
+            return;
+        }
+
+        // The handoff may have been requested while poll() was waiting.
+        // The session fence covers a request arriving after this check.
+        if (port_release_requested) {
+            port_released = true;
             return;
         }
 
