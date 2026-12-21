@@ -469,7 +469,14 @@ namespace zwave_component
         ev.event = network_management_event_t::MQTT_CB_EVENT;
         ev.data  = std::make_any<std::string>(message);
         ++pending_mqtt_requests;
-        network_management_handler::event_queue.push(ev);
+        try {
+            network_management_handler::event_queue.push(ev);
+        } catch (...) {
+            // The event never reached the queue and will never be processed,
+            // so undo the reservation instead of leaving it busy forever.
+            --pending_mqtt_requests;
+            throw;
+        }
     }
 
     network_management_handler::network_management_handler() : threading("Network Management Handler")
@@ -486,8 +493,16 @@ namespace zwave_component
             switch (ev.value().event) {
                 case network_management_event_t::MQTT_CB_EVENT: {
                     const std::string &message = std::any_cast<const std::string &>(ev.value().data);
+                    // Guarantees the reservation taken in network_management_mqtt_callback()
+                    // is released exactly once, even if write_topic_received() throws.
+                    const struct pending_mqtt_request_guard {
+                            std::atomic_size_t &counter;
+                            ~pending_mqtt_request_guard()
+                            {
+                                --counter;
+                            }
+                    } guard {pending_mqtt_requests};
                     network_management_handler::write_topic_received(message);
-                    --pending_mqtt_requests;
                 } break;
 
                 default:
