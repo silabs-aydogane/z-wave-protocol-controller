@@ -806,7 +806,7 @@ TEST(GeckoBootloaderUploadConstants, MatchTheProtocol)
     EXPECT_EQ(std::chrono::seconds(1), flow_control_timeout);
     EXPECT_EQ(std::chrono::seconds(5), block_response_timeout);
     EXPECT_EQ(3U, max_block_sends);
-    EXPECT_EQ(std::chrono::seconds(1), finish_timeout);
+    EXPECT_EQ(std::chrono::seconds(5), finish_timeout);
     EXPECT_EQ(3U, max_cancel_attempts);
     EXPECT_EQ(std::chrono::seconds(4), cancel_menu_timeout);
     EXPECT_EQ(3U, max_upload_attempts);

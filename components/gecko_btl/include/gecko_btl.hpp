@@ -44,8 +44,8 @@ namespace gecko_btl
     /// Number of times a block is sent before the upload gives up.
     inline constexpr size_t max_block_sends = 3;
 
-    /// Time to wait for "upload complete" and the menu after the end of the transfer.
-    inline constexpr std::chrono::milliseconds finish_timeout = std::chrono::seconds(1);
+    /// Time to wait for "upload complete" and the menu after the end of the transfer, which includes the bootloader's image verification.
+    inline constexpr std::chrono::milliseconds finish_timeout = std::chrono::seconds(5);
 
     /// Number of times `CAN` is sent to return to the menu.
     inline constexpr size_t max_cancel_attempts = 3;
