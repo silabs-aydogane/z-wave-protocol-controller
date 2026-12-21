@@ -61,10 +61,18 @@ namespace ota
         std::optional<ota_external_event_data> ev = event_queue.pop(50);
 
         if (ev.has_value()) {
+            // Guarantees the reservation taken in OTAMqttApi::on_start_firmware_upload()
+            // is released exactly once, even if process_event() throws.
+            const struct pending_start_guard {
+                    std::atomic_size_t *counter;
+                    ~pending_start_guard()
+                    {
+                        if (counter != nullptr) {
+                            --*counter;
+                        }
+                    }
+            } guard {ev->event == ota_external_event_t::MQTT_START_UPLOAD ? pending_starts.get() : nullptr};
             (void)stateMachine.process_event(ev.value());
-            if (ev->event == ota_external_event_t::MQTT_START_UPLOAD) {
-                --*pending_starts;
-            }
         }
     }
 
