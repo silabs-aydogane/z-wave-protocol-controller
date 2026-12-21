@@ -110,7 +110,19 @@ namespace otw
             }
             return;
         }
-        requests_.push({std::move(image_name), std::move(reply)});
+        // Keep "reply" intact (copy it into the request instead of moving it) so it
+        // can still be invoked below if the enqueue itself throws (e.g. OOM),
+        // instead of being silently dropped with the queue left permanently
+        // marked as pending.
+        start_request request {std::move(image_name), reply};
+        try {
+            requests_.push(std::move(request));
+        } catch (...) {
+            request_pending_ = false;
+            if (reply) {
+                reply(admission_status::serial_error);
+            }
+        }
     }
 
     void coordinator::run()
