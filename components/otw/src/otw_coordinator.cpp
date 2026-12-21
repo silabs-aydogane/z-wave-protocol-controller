@@ -111,11 +111,11 @@ namespace otw
             return;
         }
         // Keep "reply" intact (copy it into the request instead of moving it) so it
-        // can still be invoked below if the enqueue itself throws (e.g. OOM),
+        // can still be invoked below if construction or enqueue throws (e.g. OOM),
         // instead of being silently dropped with the queue left permanently
         // marked as pending.
-        start_request request {std::move(image_name), reply};
         try {
+            start_request request {std::move(image_name), reply};
             requests_.push(std::move(request));
         } catch (...) {
             request_pending_ = false;

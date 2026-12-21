@@ -21,6 +21,7 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
+#include <new>
 #include <variant>
 
 using namespace otw;
@@ -429,6 +430,35 @@ TEST_F(Coordinator, PendingPrechecksReplyBusyWithoutReplacingFirstRequest)
     ASSERT_TRUE(query_started);
     ASSERT_TRUE(recorded.await("start:ota_in_progress"));
     EXPECT_THAT(recorded.snapshot(), ElementsAre("ota:query", "start:already_running", "start:ota_in_progress"));
+}
+
+TEST_F(Coordinator, ThrowingRequestCallbackCopyReleasesReservation)
+{
+    struct throwing_reply {
+            recorder &recorded;
+            explicit throwing_reply(recorder &reports) : recorded(reports) {}
+            throwing_reply(const throwing_reply &other) : recorded(other.recorded)
+            {
+                throw std::bad_alloc();
+            }
+            throwing_reply(throwing_reply &&) = default;
+            void operator()(admission_status status) const
+            {
+                EXPECT_EQ(status, admission_status::serial_error);
+                recorded.add("start:serial_error");
+            }
+    };
+    std::function<void(admission_status)> reply {throwing_reply {recorded}};
+
+    EXPECT_NO_THROW(worker->request_start(image_name, std::move(reply)));
+    EXPECT_THAT(recorded.snapshot(), ElementsAre("start:serial_error"));
+
+    active_ota = true;
+    start();
+
+    ASSERT_TRUE(recorded.await("start:ota_in_progress"));
+    EXPECT_THAT(recorded.snapshot(), ElementsAre("start:serial_error", "start:ota_in_progress"));
+    EXPECT_FALSE(threading::threading::is_kill_switch_activated());
 }
 
 // A valid image name absent from the separate OTW store returns image_not_found.
