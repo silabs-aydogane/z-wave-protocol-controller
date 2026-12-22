@@ -16,6 +16,8 @@ The caller checks `is_gbl_image()`, enters bootloader mode through its own mecha
 
 ACK advances, NAK retries a block, and CAN leads to bootloader diagnostics. EOT finishes the upload and waits for the completion screen/menu. Recoverable failures return to the menu with bounded CAN cleanup and may retry the whole upload. Explicit image rejection is not retried. The public constants bound block sends, menu waits and whole-upload attempts. Read/write errors return immediately as `transport_error`, without cleanup or retry. A stopped transport returns `stopped` without further protocol work.
 
+CAN is also handled while waiting for begin-upload or `C`: the abort handler preserves the error diagnostics and consumes the returned menu, so retryable block errors can restart without unnecessary CAN cleanup.
+
 `run()` writes only the single byte `2`. The caller decides when running is appropriate and observes whether the application actually starts. This component does not implement other menu operations or signature/version/product validation.
 
 ## Integration

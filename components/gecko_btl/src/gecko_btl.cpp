@@ -287,12 +287,19 @@ namespace gecko_btl
         }
 
         screen_event event;
-        const result_status begun = await_event(std::chrono::steady_clock::now() + begin_upload_timeout, [](const screen_event &candidate) { return is_screen_containing(candidate, begin_upload_text); }, event);
+        const result_status begun = await_event(std::chrono::steady_clock::now() + begin_upload_timeout, [](const screen_event &candidate) { return is_screen_containing(candidate, begin_upload_text) || is_flow_control(candidate, xmodem_can); }, event);
         if (begun != result_status::success) {
             return {begun};
         }
+        if (is_flow_control(event, xmodem_can)) {
+            return handle_abort();
+        }
 
-        return {await_event(std::chrono::steady_clock::now() + flow_control_timeout, [](const screen_event &candidate) { return is_flow_control(candidate, xmodem_c); }, event)};
+        const result_status ready = await_event(std::chrono::steady_clock::now() + flow_control_timeout, [](const screen_event &candidate) { return is_flow_control(candidate, xmodem_c) || is_flow_control(candidate, xmodem_can); }, event);
+        if (ready != result_status::success) {
+            return {ready};
+        }
+        return is_flow_control(event, xmodem_can) ? handle_abort() : result {result_status::success};
     }
 
     result gecko_bootloader::send_image(const std::vector<uint8_t> &image, const progress_callback &progress)

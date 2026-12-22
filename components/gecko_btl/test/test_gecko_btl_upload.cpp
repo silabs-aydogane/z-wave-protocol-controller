@@ -226,6 +226,63 @@ TEST_F(UploadTest, MissingFlowControlIsTimeout)
     EXPECT_EQ(0U, std::count_if(transport.writes.begin(), transport.writes.end(), [](const std::string &bytes) { return bytes.size() == block_size; }));
 }
 
+class BeginUploadAbortTest : public UploadFixture, public testing::TestWithParam<bool>
+{};
+
+TEST_P(BeginUploadAbortTest, FragmentedFileRejectionPreservesDiagnosticsWithoutRetry)
+{
+    if (GetParam()) {
+        transport.feed(begin_upload_screen);
+    }
+    transport.feed(cans);
+    transport.feed(aborted_screen);
+    transport.feed(error_line_on_wire("file", "43"));
+    transport.feed(menu_screen);
+
+    const result outcome = upload(make_image(one_block_size));
+
+    EXPECT_EQ(result_status::file_error, outcome.status);
+    EXPECT_EQ(0x43, outcome.code);
+    EXPECT_EQ("file error 0x43", outcome.line);
+    EXPECT_EQ(std::vector<std::string> {upload_command}, transport.writes);
+    EXPECT_TRUE(progress.empty());
+}
+
+TEST_P(BeginUploadAbortTest, RetryableAbortInOneReadRetriesFromTheReturnedMenu)
+{
+    const auto image = make_image(one_block_size);
+    transport.feed((GetParam() ? begin_upload_screen : "") + abort_sequence(error_line_on_wire("block", "21")));
+    transport.feed(io_status::timeout);
+    feed_successful_upload(1);
+
+    EXPECT_EQ(result_status::success, upload(image).status);
+    const std::vector<std::string> expected = {upload_command, upload_command, expected_block(image, 0), eot};
+    EXPECT_EQ(expected, transport.writes);
+    const std::vector<std::pair<size_t, size_t>> expected_progress = {{image.size(), image.size()}};
+    EXPECT_EQ(expected_progress, progress);
+}
+
+TEST_P(BeginUploadAbortTest, AbortWithoutMenuUsesExistingCanRecovery)
+{
+    if (GetParam()) {
+        transport.feed(begin_upload_screen);
+    }
+    transport.feed(cans + aborted_screen + error_line_on_wire("block", "18"));
+    transport.feed(io_status::timeout);
+    transport.feed(menu_screen);
+
+    const result outcome = upload(make_image(one_block_size));
+
+    EXPECT_EQ(result_status::block_error, outcome.status);
+    EXPECT_EQ(0x18, outcome.code);
+    EXPECT_EQ("block error 0x18", outcome.line);
+    const std::vector<std::string> expected = {upload_command, can};
+    EXPECT_EQ(expected, transport.writes);
+    EXPECT_TRUE(progress.empty());
+}
+
+INSTANTIATE_TEST_SUITE_P(HandshakeStages, BeginUploadAbortTest, testing::Bool(), [](const testing::TestParamInfo<bool> &info) { return info.param ? "BeforeC" : "BeforeBeginScreen"; });
+
 // The written block is SOH, number, complement, 128 data bytes and the big endian CRC16 computed with zwave_crc16 from 0.
 TEST_F(UploadTest, BlockFormatAndCrc)
 {
