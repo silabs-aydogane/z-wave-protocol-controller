@@ -366,7 +366,21 @@ TEST_F(session_test, RunWriteFails)
     enter();
     EXPECT_CALL(boot, upload(_, _)).WillOnce(Return(gecko_btl::result {result_status::success}));
     EXPECT_CALL(boot, run()).WillOnce(Return(gecko_btl::result {result_status::transport_error}));
-    EXPECT_EQ(session.execute(image).status, otw::reason::serial_error);
+    const auto result = session.execute(image);
+    EXPECT_EQ(result.status, otw::reason::serial_error);
+    EXPECT_TRUE(result.ncp_in_bootloader);
+}
+
+TEST_F(session_test, RunWriteFailsPreservesUploadFailure)
+{
+    enter();
+    EXPECT_CALL(boot, upload(_, _)).WillOnce(Return(gecko_btl::result {result_status::file_error, 0x45, "file error 0x45"}));
+    EXPECT_CALL(boot, run()).WillOnce(Return(gecko_btl::result {result_status::transport_error}));
+    const auto result = session.execute(image);
+    EXPECT_EQ(result.status, otw::reason::signature_mismatch);
+    EXPECT_EQ(result.bootloader_error, "file error 0x45");
+    EXPECT_EQ(result.detail, "The image signature does not match the controller key.");
+    EXPECT_TRUE(result.ncp_in_bootloader);
 }
 
 // A hung-up link while awaiting STARTED is a serial failure.
@@ -454,7 +468,9 @@ TEST_F(session_test, RunStops)
     enter();
     EXPECT_CALL(boot, upload(_, _)).WillOnce(Return(gecko_btl::result {result_status::success}));
     EXPECT_CALL(boot, run()).WillOnce(Return(gecko_btl::result {result_status::stopped}));
-    EXPECT_EQ(session.execute(image).status, otw::reason::stopped);
+    const auto result = session.execute(image);
+    EXPECT_EQ(result.status, otw::reason::stopped);
+    EXPECT_FALSE(result.ncp_in_bootloader);
 }
 
 // Stop observed after entering bootloader prevents the menu wait.

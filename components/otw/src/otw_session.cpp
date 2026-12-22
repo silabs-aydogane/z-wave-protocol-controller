@@ -230,7 +230,9 @@ namespace otw
             return run;
         }
         if (run.status != reason::success) {
-            return outcome.status == reason::success ? run : outcome;
+            outcome                   = outcome.status == reason::success ? run : outcome;
+            outcome.ncp_in_bootloader = true;
+            return outcome;
         }
         const auto application = await_application();
         if (application.status == reason::stopped) {
