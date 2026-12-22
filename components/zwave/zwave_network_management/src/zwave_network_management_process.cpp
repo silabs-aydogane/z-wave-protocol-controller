@@ -89,7 +89,13 @@ void zwave_network_management_post_event(nm_event_t ev, void *data)
         ev_data.data       = nullptr;
     }
     ++pending_events;
-    zwave_component::zwave_network_management_handler::event_queue.push(ev_data);
+    try {
+        zwave_component::zwave_network_management_handler::event_queue.push(ev_data);
+    } catch (...) {
+        // A failed enqueue has no event to release this reservation.
+        --pending_events;
+        throw;
+    }
 }
 
 }  // extern "C"
