@@ -11,7 +11,7 @@
  *
  *****************************************************************************/
 
-#include "otw_stop.hpp"
+#include "process_shutdown.hpp"
 #include "threading.hpp"
 #include <gtest/gtest.h>
 #include <csignal>
@@ -25,11 +25,11 @@ TEST(StopSignals, IdleSignalStops)
     for (const int signal: {SIGINT, SIGTERM}) {
         EXPECT_EXIT(
           {
-              if (otw::setup_stop_signals() != SL_STATUS_OK)
+              if (process_shutdown::setup_stop_signals() != SL_STATUS_OK)
                   _exit(1);
               raise(signal);
-              otw::poll_stop_signals();
-              std::exit(otw::stop_requested() && !otw::try_begin_update() && threading::threading::is_kill_switch_activated() ? 0 : 1);
+              process_shutdown::poll_stop_signals();
+              std::exit(process_shutdown::stop_requested() && !process_shutdown::try_begin_critical_operation() && threading::threading::is_kill_switch_activated() ? 0 : 1);
           },
           testing::ExitedWithCode(0),
           "");
@@ -41,15 +41,15 @@ TEST(StopSignals, FirstSignalDefersUntilCompletion)
     for (const int signal: {SIGINT, SIGTERM}) {
         EXPECT_EXIT(
           {
-              if (otw::setup_stop_signals() != SL_STATUS_OK || !otw::try_begin_update())
+              if (process_shutdown::setup_stop_signals() != SL_STATUS_OK || !process_shutdown::try_begin_critical_operation())
                   _exit(1);
               raise(signal);
-              otw::poll_stop_signals();
-              if (!otw::update_running() || threading::threading::is_kill_switch_activated() || otw::try_begin_update())
+              process_shutdown::poll_stop_signals();
+              if (!process_shutdown::critical_operation_running() || threading::threading::is_kill_switch_activated() || process_shutdown::try_begin_critical_operation())
                   _exit(1);
-              otw::end_update();
-              otw::poll_stop_signals();
-              std::exit(!otw::update_running() && threading::threading::is_kill_switch_activated() ? 0 : 1);
+              process_shutdown::end_critical_operation();
+              process_shutdown::poll_stop_signals();
+              std::exit(!process_shutdown::critical_operation_running() && threading::threading::is_kill_switch_activated() ? 0 : 1);
           },
           testing::ExitedWithCode(0),
           "");
@@ -61,12 +61,12 @@ TEST(StopSignals, SecondSignalForcesStop)
     for (const int signal: {SIGINT, SIGTERM}) {
         EXPECT_EXIT(
           {
-              if (otw::setup_stop_signals() != SL_STATUS_OK || !otw::try_begin_update())
+              if (process_shutdown::setup_stop_signals() != SL_STATUS_OK || !process_shutdown::try_begin_critical_operation())
                   _exit(1);
               raise(signal);
               raise(signal == SIGINT ? SIGTERM : SIGINT);
-              otw::poll_stop_signals();
-              std::exit(otw::forced_stop_requested() && threading::threading::is_kill_switch_activated() ? 0 : 1);
+              process_shutdown::poll_stop_signals();
+              std::exit(process_shutdown::forced_stop_requested() && threading::threading::is_kill_switch_activated() ? 0 : 1);
           },
           testing::ExitedWithCode(0),
           "");
@@ -77,21 +77,21 @@ TEST(StopSignals, SignalRacesAdmission)
 {
     EXPECT_EXIT(
       {
-          if (otw::setup_stop_signals() != SL_STATUS_OK)
+          if (process_shutdown::setup_stop_signals() != SL_STATUS_OK)
               _exit(1);
           bool admitted = false;
-          std::thread contender([&] { admitted = otw::try_begin_update(); });
+          std::thread contender([&] { admitted = process_shutdown::try_begin_critical_operation(); });
           raise(SIGTERM);
           contender.join();
-          if (!otw::stop_requested() || otw::try_begin_update())
+          if (!process_shutdown::stop_requested() || process_shutdown::try_begin_critical_operation())
               _exit(1);
           if (admitted) {
-              if (otw::forced_stop_requested())
+              if (process_shutdown::forced_stop_requested())
                   _exit(1);
-              otw::end_update();
-          } else if (!otw::forced_stop_requested())
+              process_shutdown::end_critical_operation();
+          } else if (!process_shutdown::forced_stop_requested())
               _exit(1);
-          otw::poll_stop_signals();
+          process_shutdown::poll_stop_signals();
           std::exit(threading::threading::is_kill_switch_activated() ? 0 : 1);
       },
       testing::ExitedWithCode(0),

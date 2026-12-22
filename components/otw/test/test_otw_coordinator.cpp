@@ -12,7 +12,7 @@
  *****************************************************************************/
 
 #include "otw_coordinator.hpp"
-#include "otw_stop.hpp"
+#include "process_shutdown.hpp"
 #include <csignal>
 #include <cstdlib>
 #include <unistd.h>
@@ -25,6 +25,7 @@
 #include <variant>
 
 using namespace otw;
+using namespace process_shutdown;
 using namespace testing;
 using nlohmann::json;
 
@@ -272,10 +273,10 @@ class Coordinator : public Test
         static void await_update_end()
         {
             const auto deadline = std::chrono::steady_clock::now() + wait_limit;
-            while (update_running() && std::chrono::steady_clock::now() < deadline) {
+            while (critical_operation_running() && std::chrono::steady_clock::now() < deadline) {
                 std::this_thread::yield();
             }
-            EXPECT_FALSE(update_running());
+            EXPECT_FALSE(critical_operation_running());
         }
 
         [[noreturn]] void exit_signal_test()
@@ -941,14 +942,14 @@ TEST_F(Coordinator, FirstSignalFinishesAdmittedUpdate)
               raise(signal);
               poll_stop_signals();
               EXPECT_FALSE(threading::threading::is_kill_switch_activated());
-              EXPECT_TRUE(update_running());
+              EXPECT_TRUE(critical_operation_running());
               flush_completed(false);
               if (!recorded.await("filter:off"))
                   _exit(1);
               worker->shutdown();
               poll_stop_signals();
               EXPECT_TRUE(threading::threading::is_kill_switch_activated());
-              EXPECT_FALSE(update_running());
+              EXPECT_FALSE(critical_operation_running());
               EXPECT_THAT(recorded.snapshot(), Contains("done:no_bootloader"));
               exit_signal_test();
           },
@@ -1008,8 +1009,8 @@ TEST_F(Coordinator, SignalDuringPreparationPreventsAdmission)
           if (!recorded.await("preparation:signal"))
               _exit(1);
           worker->shutdown();
-          EXPECT_FALSE(update_running());
-          EXPECT_FALSE(try_begin_update());
+          EXPECT_FALSE(critical_operation_running());
+          EXPECT_FALSE(try_begin_critical_operation());
           exit_signal_test();
       },
       ExitedWithCode(0),
@@ -1023,7 +1024,7 @@ TEST_F(Coordinator, ExceptionAfterFenceReopensDispatchAndWorkerContinues)
     prepare_image();
     start();
     ASSERT_TRUE(recorded.await("filter:off"));
-    EXPECT_FALSE(update_running());
+    EXPECT_FALSE(critical_operation_running());
     EXPECT_FALSE(threading::threading::is_kill_switch_activated());
 
     // A refusal needs no bootloader and proves pending ownership and the worker were released.
@@ -1086,7 +1087,7 @@ TEST_F(Coordinator, ExceptionDuringFilterRecoveryStartsShutdown)
               std::this_thread::yield();
           }
           EXPECT_TRUE(threading::threading::is_kill_switch_activated());
-          EXPECT_FALSE(update_running());
+          EXPECT_FALSE(critical_operation_running());
           exit_signal_test();
       },
       ExitedWithCode(0),

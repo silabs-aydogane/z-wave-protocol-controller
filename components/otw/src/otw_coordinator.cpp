@@ -12,7 +12,7 @@
  *****************************************************************************/
 
 #include "otw_coordinator.hpp"
-#include "otw_stop.hpp"
+#include "process_shutdown.hpp"
 #include "component_connector_types.hpp"
 #include "log.h"
 
@@ -81,7 +81,7 @@ namespace otw
 
     bool coordinator::stopped() const
     {
-        return should_stop() || threading::threading::is_kill_switch_activated() || stop_now();
+        return should_stop() || threading::threading::is_kill_switch_activated() || process_shutdown::stop_now();
     }
 
     std::optional<ncp_info> coordinator::info()
@@ -101,7 +101,7 @@ namespace otw
 
     void coordinator::request_start(std::string image_name, std::function<void(admission_status)> reply)
     {
-        if (stopped() || stop_requested()) {
+        if (stopped() || process_shutdown::stop_requested()) {
             return;
         }
         if (request_pending_.exchange(true)) {
@@ -152,7 +152,7 @@ namespace otw
 
     void coordinator::check_auto_update()
     {
-        if (stopped() || stop_requested() || !auto_deadline_ || now_() < *auto_deadline_) {
+        if (stopped() || process_shutdown::stop_requested() || !auto_deadline_ || now_() < *auto_deadline_) {
             return;
         }
         auto_deadline_.reset();  // Consume once, including admission refusals.
@@ -184,7 +184,7 @@ namespace otw
             if (admitted_) {
                 threading::threading::kill_switch_activate();
                 admitted_ = false;
-                end_update();
+                process_shutdown::end_critical_operation();
             }
             try {
                 if (filter_may_be_enabled_ && !stopped()) {
@@ -208,7 +208,7 @@ namespace otw
         }
         if (admitted_) {
             admitted_ = false;
-            end_update();
+            process_shutdown::end_critical_operation();
         }
         if (completion.refusal && !stopped()) {
             if (!request.automatic) {
@@ -372,7 +372,7 @@ namespace otw
             return {admission, true};
         }
 
-        if (!try_begin_update()) {
+        if (!process_shutdown::try_begin_critical_operation("ZPC stops when the NCP firmware update ends. A second SIGINT or SIGTERM stops it now and may leave the NCP in its bootloader; manual recovery may be required.")) {
             return {{}, true};
         }
         admitted_ = true;

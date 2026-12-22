@@ -11,13 +11,13 @@
  *
  *****************************************************************************/
 
-#include "otw_stop.hpp"
+#include "process_shutdown.hpp"
 #include "threading.hpp"
 #include "log.h"
 #include <atomic>
 #include <csignal>
 
-namespace otw
+namespace process_shutdown
 {
     namespace
     {
@@ -27,6 +27,7 @@ namespace otw
         constexpr unsigned deferred  = 8;
         static_assert(std::atomic<unsigned>::is_always_lock_free);
         constinit std::atomic<unsigned> state {0};
+        std::atomic<const char *> deferred_warning {nullptr};
 
         bool stop_is_due(unsigned observed) noexcept
         {
@@ -47,16 +48,20 @@ namespace otw
             } while (!state.compare_exchange_weak(old, next));
         }
     }  // namespace
-    bool try_begin_update() noexcept
+    bool try_begin_critical_operation(const char *deferred_stop_warning) noexcept
     {
         unsigned idle = 0;
-        return state.compare_exchange_strong(idle, running);
+        if (!state.compare_exchange_strong(idle, running)) {
+            return false;
+        }
+        deferred_warning.store(deferred_stop_warning);
+        return true;
     }
-    void end_update() noexcept
+    void end_critical_operation() noexcept
     {
         state.fetch_and(~running);
     }
-    bool update_running() noexcept
+    bool critical_operation_running() noexcept
     {
         return (state.load() & running) != 0;
     }
@@ -92,12 +97,13 @@ namespace otw
     {
         static bool logged  = false;  // Only called by the main thread.
         const auto observed = state.load();
-        if ((observed & deferred) != 0 && !logged) {
+        const auto *warning = deferred_warning.load();
+        if ((observed & deferred) != 0 && !logged && warning != nullptr) {
             logged = true;
-            sl_log_warning("otw", "ZPC stops when the NCP firmware update ends. A second SIGINT or SIGTERM stops it now and may leave the NCP in its bootloader; manual recovery may be required.");
+            sl_log_warning("process_shutdown", "%s", warning);
         }
         if (stop_is_due(observed)) {
             threading::threading::kill_switch_activate();
         }
     }
-}  // namespace otw
+}  // namespace process_shutdown

@@ -11,20 +11,21 @@
  *
  *****************************************************************************/
 
-#ifndef OTW_STOP_HPP
-#define OTW_STOP_HPP
+#ifndef PROCESS_SHUTDOWN_HPP
+#define PROCESS_SHUTDOWN_HPP
 #include "sl_status.h"
-namespace otw
+namespace process_shutdown
 {
     // Process-lifetime, signal-safe admission/stop arbitration. No object capture.
-    bool try_begin_update() noexcept;
-    void end_update() noexcept;
-    bool update_running() noexcept;
+    // The warning must remain valid for the process lifetime. Logged by the main thread.
+    bool try_begin_critical_operation(const char *deferred_stop_warning = "Shutdown is deferred until the critical operation ends. A second SIGINT or SIGTERM stops the process now.") noexcept;
+    void end_critical_operation() noexcept;
+    bool critical_operation_running() noexcept;
     bool stop_requested() noexcept;
     bool forced_stop_requested() noexcept;
     bool stop_now() noexcept;
     sl_status_t setup_stop_signals();
     // Main-thread polling performs logging and kill-switch activation outside signals.
     void poll_stop_signals();
-}  // namespace otw
+}  // namespace process_shutdown
 #endif
