@@ -217,6 +217,9 @@ namespace otw
         };
         auto outcome                                = map_result(bootloader_.upload(image, observer));
         if (outcome.status == reason::stopped || outcome.status == reason::serial_error || outcome.status == reason::stuck_in_bootloader || outcome.status == reason::no_bootloader) {
+            if (outcome.status == reason::serial_error) {
+                outcome.ncp_in_bootloader = true;
+            }
             return outcome;
         }
         if (starting_application) {

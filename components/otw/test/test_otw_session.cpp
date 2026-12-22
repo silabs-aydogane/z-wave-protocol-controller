@@ -198,7 +198,9 @@ TEST_F(session_test, TransportErrorSkipsRun)
 {
     enter();
     EXPECT_CALL(boot, upload(_, _)).WillOnce(Return(gecko_btl::result {result_status::transport_error}));
-    EXPECT_EQ(session.execute(image).status, otw::reason::serial_error);
+    const auto result = session.execute(image);
+    EXPECT_EQ(result.status, otw::reason::serial_error);
+    EXPECT_TRUE(result.ncp_in_bootloader);
 }
 // An active stop refuses session and adapter operations without I/O.
 TEST_F(session_test, StopSkipsEverything)
