@@ -202,6 +202,56 @@ TEST_F(session_test, TransportErrorSkipsRun)
     EXPECT_EQ(result.status, otw::reason::serial_error);
     EXPECT_TRUE(result.ncp_in_bootloader);
 }
+
+TEST_F(session_test, ThrowingUploadProgressPreservesBootloaderState)
+{
+    enter();
+    EXPECT_CALL(boot, upload(image, _)).WillOnce(Invoke([](const auto &data, const auto &callback) {
+        callback(data.size(), data.size());
+        return gecko_btl::result {result_status::success};
+    }));
+    const auto result = session.execute(image, [](size_t, size_t) { throw std::runtime_error("Progress failed"); });
+    EXPECT_EQ(result.status, otw::reason::serial_error);
+    EXPECT_TRUE(result.ncp_in_bootloader);
+    EXPECT_EQ(result.detail, "Progress failed");
+}
+
+TEST_F(session_test, ThrowingStartingApplicationPreservesBootloaderState)
+{
+    enter();
+    EXPECT_CALL(boot, upload(image, _)).WillOnce(Return(gecko_btl::result {result_status::success}));
+    const auto result = session.execute(image, {}, [] { throw std::runtime_error("Starting application failed"); });
+    EXPECT_EQ(result.status, otw::reason::serial_error);
+    EXPECT_TRUE(result.ncp_in_bootloader);
+    EXPECT_EQ(result.detail, "Starting application failed");
+}
+
+TEST_F(session_test, ThrowingRunPreservesBootloaderState)
+{
+    enter();
+    EXPECT_CALL(boot, upload(image, _)).WillOnce(Return(gecko_btl::result {result_status::success}));
+    EXPECT_CALL(boot, run()).WillOnce(Throw(std::runtime_error("Run failed")));
+    const auto result = session.execute(image);
+    EXPECT_EQ(result.status, otw::reason::serial_error);
+    EXPECT_TRUE(result.ncp_in_bootloader);
+    EXPECT_EQ(result.detail, "Run failed");
+}
+
+TEST_F(session_test, ExceptionBeforeMenuStillPropagates)
+{
+    EXPECT_CALL(link, enter_bootloader()).WillOnce(Return(SL_STATUS_OK));
+    EXPECT_CALL(boot, wait_for_menu()).WillOnce(Throw(std::runtime_error("Menu failed")));
+    EXPECT_THROW(session.execute(image), std::runtime_error);
+}
+
+TEST_F(session_test, ExceptionAfterSuccessfulRunStillPropagates)
+{
+    enter();
+    EXPECT_CALL(boot, upload(image, _)).WillOnce(Return(gecko_btl::result {result_status::success}));
+    EXPECT_CALL(boot, run()).WillOnce(Return(gecko_btl::result {result_status::success}));
+    EXPECT_CALL(link, read(_, _, _)).WillOnce(Throw(std::runtime_error("Application read failed")));
+    EXPECT_THROW(session.execute(image), std::runtime_error);
+}
 // An active stop refuses session and adapter operations without I/O.
 TEST_F(session_test, StopSkipsEverything)
 {

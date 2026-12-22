@@ -699,6 +699,22 @@ TEST_F(Coordinator, FailedReconnectPreservesBootloaderObservationAfterUploadTran
     EXPECT_THAT(recorded.snapshot(), ElementsAre("filter:on", "start:accepted", "suspending_zwave_api", "tx:request", "entering_bootloader", "resuming_zwave_api", "done:serial_error:bootloader", "connection:lost"));
 }
 
+TEST_F(Coordinator, FailedReconnectPreservesBootloaderObservationAfterUploadException)
+{
+    prepare_image();
+    EXPECT_CALL(link, enter_bootloader()).WillOnce(Return(SL_STATUS_OK));
+    EXPECT_CALL(*boot, wait_for_menu()).WillOnce(Return(gecko_btl::result {}));
+    EXPECT_CALL(*boot, upload(image, _)).WillOnce(Throw(std::runtime_error("Upload failed unexpectedly")));
+    EXPECT_CALL(link, reconnect()).WillOnce(Return(SL_STATUS_FAIL));
+
+    start();
+    ASSERT_TRUE(recorded.await("tx:request"));
+    flush_completed(false);
+
+    ASSERT_TRUE(recorded.await("connection:lost"));
+    EXPECT_THAT(recorded.snapshot(), ElementsAre("filter:on", "start:accepted", "suspending_zwave_api", "tx:request", "entering_bootloader", "resuming_zwave_api", "done:serial_error:bootloader", "connection:lost"));
+}
+
 // Shutdown can interrupt the wait for a missing TX report without starting a flash.
 TEST_F(Coordinator, ShutdownWhileAwaitingTxCompletion)
 {

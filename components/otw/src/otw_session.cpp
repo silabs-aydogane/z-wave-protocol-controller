@@ -16,6 +16,7 @@
 #include "zwapi_session.h"
 #include <algorithm>
 #include <array>
+#include <exception>
 #include <fstream>
 #include <limits>
 
@@ -213,26 +214,32 @@ namespace otw
         if (menu.status != s::success) {
             return map_result(menu);
         }
-        const gecko_btl::progress_callback observer = progress ? progress : [](size_t, size_t) {
-        };
-        auto outcome                                = map_result(bootloader_.upload(image, observer));
-        if (outcome.status == reason::stopped || outcome.status == reason::serial_error || outcome.status == reason::stuck_in_bootloader || outcome.status == reason::no_bootloader) {
-            if (outcome.status == reason::serial_error) {
-                outcome.ncp_in_bootloader = true;
+        result outcome;
+        // Until run succeeds, exceptions must preserve the observed bootloader state.
+        try {
+            const gecko_btl::progress_callback observer = progress ? progress : [](size_t, size_t) {
+            };
+            outcome                                     = map_result(bootloader_.upload(image, observer));
+            if (outcome.status == reason::stopped || outcome.status == reason::serial_error || outcome.status == reason::stuck_in_bootloader || outcome.status == reason::no_bootloader) {
+                if (outcome.status == reason::serial_error) {
+                    outcome.ncp_in_bootloader = true;
+                }
+                return outcome;
             }
-            return outcome;
-        }
-        if (starting_application) {
-            starting_application();
-        }
-        const auto run = map_result(bootloader_.run());
-        if (run.status == reason::stopped) {
-            return run;
-        }
-        if (run.status != reason::success) {
-            outcome                   = outcome.status == reason::success ? run : outcome;
-            outcome.ncp_in_bootloader = true;
-            return outcome;
+            if (starting_application) {
+                starting_application();
+            }
+            const auto run = map_result(bootloader_.run());
+            if (run.status == reason::stopped) {
+                return run;
+            }
+            if (run.status != reason::success) {
+                outcome                   = outcome.status == reason::success ? run : outcome;
+                outcome.ncp_in_bootloader = true;
+                return outcome;
+            }
+        } catch (const std::exception &error) {
+            return {reason::serial_error, {}, error.what(), true};
         }
         const auto application = await_application();
         if (application.status == reason::stopped) {
