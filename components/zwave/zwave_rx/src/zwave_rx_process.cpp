@@ -108,7 +108,10 @@ namespace zwave_component
     sl_status_t zwave_rx_process::enter_bootloader()
     {
         // Recovery owns connection-loss reporting from this command onward.
-        reconnecting = true;
+        {
+            std::lock_guard lock(reconnect_mutex);
+            reconnecting = true;
+        }
         // Sends and suspends Serial API reads under the same session mutex, so
         // an in-flight RX poll cannot consume menu bytes before release_port().
         const auto status = zwapi_enable_auto_program_mode();
@@ -131,19 +134,23 @@ namespace zwave_component
     sl_status_t zwave_rx_process::reconnect()
     {
         // Entry can fail before either the Serial API fence or the RX handoff.
-        reconnecting = true;
-        auto status  = zwapi_suspend();
+        {
+            std::lock_guard lock(reconnect_mutex);
+            reconnecting     = true;
+            reconnect_failed = false;
+        }
+        auto status = zwapi_suspend();
         if (status == SL_STATUS_OK && !port_release_requested) {
             status = release_port();
         }
         if (status != SL_STATUS_OK) {
+            std::lock_guard lock(reconnect_mutex);
             reconnecting = false;
             return status;
         }
 
         zwapi_destroy();
-        status       = connect_to_ncp();
-        reconnecting = false;
+        status = connect_to_ncp();
         if (status == SL_STATUS_OK) {
             zwapi_resume();
             api_restart_pending    = true;
@@ -156,12 +163,24 @@ namespace zwave_component
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
             }
         }
+        {
+            std::lock_guard lock(reconnect_mutex);
+            if (reconnect_failed) {
+                status = SL_STATUS_FAIL;
+            }
+            reconnecting = false;
+        }
         return status;
     }
 
-    bool zwave_rx_process::is_reconnecting() const
+    bool zwave_rx_process::defer_connection_loss()
     {
-        return reconnecting;
+        std::lock_guard lock(reconnect_mutex);
+        if (!reconnecting) {
+            return false;
+        }
+        reconnect_failed = true;
+        return true;
     }
 
     int zwave_rx_process::shutdown()
@@ -202,9 +221,28 @@ namespace zwave_component
             return;
         }
 
-        if (api_restart_pending) {
+        {
+            std::lock_guard lock(reconnect_mutex);
+            // Keep a failed recovery parked until the coordinator reports it.
+            if ((reconnecting || reconnect_failed) && !api_restart_pending) {
+                return;
+            }
+        }
+
+        // Acknowledge restart only after listeners and the first fd check finish.
+        const bool restarting = api_restart_pending;
+        const struct restart_completion {
+                std::atomic<bool> &pending;
+                bool restarting;
+                ~restart_completion()
+                {
+                    if (restarting) {
+                        pending = false;
+                    }
+                }
+        } completion {api_restart_pending, restarting};
+        if (restarting) {
             zwave_rx_on_zwave_api_started();
-            api_restart_pending = false;
         }
 
         pollfd pfd = {zpc_connection_fd, POLLIN, 0};
@@ -230,6 +268,9 @@ namespace zwave_component
         if (poll_result < 0) {
             if (errno != EINTR) {
                 sl_log_error(LOG_TAG, "poll() failed: %s", strerror(errno));
+                if (restarting) {
+                    zwave_rx_process_on_connection_lost();
+                }
                 should_poll = false;
             }
         } else if ((poll_result > 0) && ((pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0)) {
@@ -298,7 +339,7 @@ void zwave_rx_process_request_poll(void)
 
 void zwave_rx_process_on_connection_lost(void)
 {
-    if (zwave_rx_process_instance != nullptr && zwave_rx_process_instance->is_reconnecting()) {
+    if (zwave_rx_process_instance != nullptr && zwave_rx_process_instance->defer_connection_loss()) {
         sl_log_warning(LOG_TAG, "Z-Wave API connection lost during NCP reconnect.");
         return;
     }

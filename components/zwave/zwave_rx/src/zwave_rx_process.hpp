@@ -37,9 +37,10 @@ namespace zwave_component
 
             /// Enter auto program mode and wait for the RX thread to release the port.
             sl_status_t enter_bootloader();
-            /// Reopen the port and wait for the RX thread to notify its restart listeners.
+            /// Reopen the port and wait for RX restart listeners and the first fd check.
             sl_status_t reconnect();
-            bool is_reconnecting() const;
+            /// Record connection loss during recovery instead of shutting down before its report.
+            bool defer_connection_loss();
             int connection_fd() const
             {
                 return zpc_connection_fd;
@@ -56,7 +57,9 @@ namespace zwave_component
             std::atomic<bool> port_release_requested {false};
             std::atomic<bool> port_released {false};
             std::atomic<bool> api_restart_pending {false};
-            std::atomic<bool> reconnecting {false};
+            std::mutex reconnect_mutex;
+            bool reconnecting     = false;
+            bool reconnect_failed = false;
     };
 }  // namespace zwave_component
 
