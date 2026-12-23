@@ -11,10 +11,10 @@
  *
  *****************************************************************************/
 
-#ifndef PROCESS_SHUTDOWN_HPP
-#define PROCESS_SHUTDOWN_HPP
+#ifndef PLATFORM_SHUTDOWN_HPP
+#define PLATFORM_SHUTDOWN_HPP
 #include "sl_status.h"
-namespace process_shutdown
+namespace platform::shutdown
 {
     // Process-lifetime, signal-safe admission/stop arbitration. No object capture.
     // The warning must remain valid for the process lifetime. Logged by the main thread.
@@ -27,5 +27,5 @@ namespace process_shutdown
     sl_status_t setup_stop_signals();
     // Main-thread polling performs logging and kill-switch activation outside signals.
     void poll_stop_signals();
-}  // namespace process_shutdown
+}  // namespace platform::shutdown
 #endif

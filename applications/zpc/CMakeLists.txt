@@ -67,7 +67,7 @@ target_link_libraries(
          network_keys_dump
          jamming_detection
          otw
-         process_shutdown
+         shutdown
          command_classes
          ota_update_manager
          zwave_command_class_manager_fixt

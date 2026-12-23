@@ -11,13 +11,13 @@
  *
  *****************************************************************************/
 
-#include "process_shutdown.hpp"
+#include "shutdown.hpp"
 #include "threading.hpp"
 #include "log.h"
 #include <atomic>
 #include <csignal>
 
-namespace process_shutdown
+namespace platform::shutdown
 {
     namespace
     {
@@ -100,10 +100,10 @@ namespace process_shutdown
         const auto *warning = deferred_warning.load();
         if ((observed & deferred) != 0 && !logged && warning != nullptr) {
             logged = true;
-            sl_log_warning("process_shutdown", "%s", warning);
+            sl_log_warning("shutdown", "%s", warning);
         }
         if (stop_is_due(observed)) {
             threading::threading::kill_switch_activate();
         }
     }
-}  // namespace process_shutdown
+}  // namespace platform::shutdown

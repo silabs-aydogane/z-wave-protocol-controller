@@ -49,7 +49,7 @@ extern "C" {
 // Threading includes
 #include "threading.hpp"
 #include "otw_coordinator.hpp"
-#include "process_shutdown.hpp"
+#include "shutdown.hpp"
 
 // Define LOG_TAG before including init_builder.hpp (needed for logging)
 [[maybe_unused]] static constexpr std::string_view LOG_TAG = "zpc";
@@ -270,7 +270,7 @@ int main(int argc, char **argv)
        */
       .add("ZPC Attribute Store", zpc_attribute_store_init)
       // Install after initialization and before any component worker starts.
-      .add("Stop signals", process_shutdown::setup_stop_signals);
+      .add("Stop signals", platform::shutdown::setup_stop_signals);
 
     // Initialize all components in the order specified above.
     // Threads will be started automatically after all components are initialized.
@@ -283,7 +283,7 @@ int main(int argc, char **argv)
 
     // Apply pending shutdown signals while the workers remain active.
     while (true) {
-        process_shutdown::poll_stop_signals();
+        platform::shutdown::poll_stop_signals();
         if (threading::threading::is_kill_switch_activated()) {
             break;
         }

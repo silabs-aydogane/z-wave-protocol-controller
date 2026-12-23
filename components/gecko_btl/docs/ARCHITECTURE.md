@@ -22,7 +22,7 @@ CAN is also handled while waiting for begin-upload or `C`: the abort handler pre
 
 ## Integration
 
-`otw::ncp_transport` adapts `zwave_component::ncp_link` to this library's transport and splits reads into stop-aware slices. `otw::session` injects a `bootloader`, owns the Serial API `0x27` entry and `SERIAL_API_STARTED` detection/ACK, and maps typed results to MQTT reasons. The coordinator owns suspension, reconnection and reporting, and uses the platform `process_shutdown` component to defer shutdown during its critical operation. Dependencies flow from `otw` to the `gecko_btl` static library, never back through the component connector. The library links the shared CRC16 and logging utilities privately.
+`otw::ncp_transport` adapts `zwave_component::ncp_link` to this library's transport and splits reads into stop-aware slices. `otw::session` injects a `bootloader`, owns the Serial API `0x27` entry and `SERIAL_API_STARTED` detection/ACK, and maps typed results to MQTT reasons. The coordinator owns suspension, reconnection and reporting, and uses the platform `shutdown` component to defer shutdown during its critical operation. Dependencies flow from `otw` to the `gecko_btl` static library, never back through the component connector. The library links the shared CRC16 and logging utilities privately.
 
 ## Tests
 

@@ -12,7 +12,7 @@
  *****************************************************************************/
 
 #include "otw_coordinator.hpp"
-#include "process_shutdown.hpp"
+#include "shutdown.hpp"
 #include <csignal>
 #include <cstdlib>
 #include <unistd.h>
@@ -24,7 +24,7 @@
 #include <variant>
 
 using namespace otw;
-using namespace process_shutdown;
+using namespace platform::shutdown;
 using namespace testing;
 using nlohmann::json;
 

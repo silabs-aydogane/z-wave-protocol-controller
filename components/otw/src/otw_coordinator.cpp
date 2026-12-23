@@ -12,7 +12,7 @@
  *****************************************************************************/
 
 #include "otw_coordinator.hpp"
-#include "process_shutdown.hpp"
+#include "shutdown.hpp"
 #include "log.h"
 
 #include <thread>
@@ -79,7 +79,7 @@ namespace otw
 
     bool coordinator::stopped() const
     {
-        return should_stop() || threading::threading::is_kill_switch_activated() || process_shutdown::stop_now();
+        return should_stop() || threading::threading::is_kill_switch_activated() || platform::shutdown::stop_now();
     }
 
     std::optional<ncp_info> coordinator::info()
@@ -99,7 +99,7 @@ namespace otw
 
     void coordinator::request_start(std::string image_name, std::function<void(admission_status)> reply)
     {
-        if (stopped() || process_shutdown::stop_requested()) {
+        if (stopped() || platform::shutdown::stop_requested()) {
             return;
         }
         if (request_pending_.exchange(true)) {
@@ -148,7 +148,7 @@ namespace otw
             if (admitted_) {
                 threading::threading::kill_switch_activate();
                 admitted_ = false;
-                process_shutdown::end_critical_operation();
+                platform::shutdown::end_critical_operation();
             }
             try {
                 if (filter_may_be_enabled_ && !stopped()) {
@@ -172,7 +172,7 @@ namespace otw
         }
         if (admitted_) {
             admitted_ = false;
-            process_shutdown::end_critical_operation();
+            platform::shutdown::end_critical_operation();
         }
         if (completion.refusal && !stopped()) {
             request.reply(*completion.refusal);
@@ -313,7 +313,7 @@ namespace otw
             return {admission, true};
         }
 
-        if (!process_shutdown::try_begin_critical_operation("ZPC stops when the NCP firmware update ends. A second SIGINT or SIGTERM stops it now and may leave the NCP in its bootloader; manual recovery may be required.")) {
+        if (!platform::shutdown::try_begin_critical_operation("ZPC stops when the NCP firmware update ends. A second SIGINT or SIGTERM stops it now and may leave the NCP in its bootloader; manual recovery may be required.")) {
             return {{}, true};
         }
         admitted_ = true;
