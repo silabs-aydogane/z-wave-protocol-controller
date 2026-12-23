@@ -113,6 +113,8 @@ ZPC drops every incoming MQTT request during the admitted update, including `Inf
 
 Queued Z-Wave frames fail to their callers. A frame already sent to the NCP can be aborted. Other threads' Serial API requests are refused while OTW owns the port. Devices cannot communicate through the controller during this interval. After the transfer, ZPC reconnects, reapplies the configured RF region, TX power, LR settings and node ID base type, refreshes network information and reopens TX before publishing the outcome and accepting requests again.
 
+Internally, admission queries use the component connector's existing status-only asynchronous API with a shared optional boolean reply. The handler fills the reply before acknowledging dispatch, and OTW waits in stop-aware slices. TX sends a separate boolean completion event after its worker finishes flushing; acknowledgement of the flush request alone never permits bootloader entry.
+
 ```mermaid
 sequenceDiagram
     participant Client as MQTT client

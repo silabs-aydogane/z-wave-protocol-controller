@@ -16,7 +16,6 @@
 #include <csignal>
 #include <cstdlib>
 #include <unistd.h>
-#include "component_connector_types.hpp"
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -144,28 +143,41 @@ class Coordinator : public Test
         sl_status_t ota_status    = SL_STATUS_OK;
         sl_status_t filter_status = SL_STATUS_OK;
         sl_status_t flush_status  = SL_STATUS_OK;
+        bool missing_ota_reply    = false;
+        bool missing_filter_reply = false;
         std::shared_future<void> ota_query_release;
+        std::shared_future<void> filter_query_release;
         std::shared_future<void> tx_dispatch_release;
 
         static void SetUpTestSuite()
         {
             component_connector bus;
-            using payload = std::monostate;
-            bus.connect_typed<event, payload, bool>(event::COMPONENT_CONNECTOR_OTA_HAS_ACTIVE_SESSION, [](const payload &, bool &active) {
+            using payload       = std::monostate;
+            using query_payload = std::shared_ptr<std::optional<bool>>;
+            bus.connect_typed<event, query_payload>(event::COMPONENT_CONNECTOR_OTA_HAS_ACTIVE_SESSION, [](const query_payload &reply) {
                 if (current->ota_query_release.valid()) {
                     current->recorded.add("ota:query");
                     current->ota_query_release.wait();
                 }
-                active = current->active_ota.load();
+                if (!current->missing_ota_reply) {
+                    *reply = current->active_ota.load();
+                }
                 return current->ota_status;
             });
-            bus.connect_typed<event, payload, bool>(event::COMPONENT_CONNECTOR_MQTT_REQUEST_FILTER_ON, [](const payload &, bool &enabled) {
+            bus.connect_typed<event, query_payload>(event::COMPONENT_CONNECTOR_MQTT_REQUEST_FILTER_ON, [](const query_payload &reply) {
+                if (current->filter_query_release.valid()) {
+                    current->recorded.add("filter:query");
+                    current->filter_query_release.wait();
+                }
                 if (current->filter_status != SL_STATUS_OK) {
                     return current->filter_status;
                 }
+                if (current->missing_filter_reply) {
+                    return SL_STATUS_OK;
+                }
                 if (std::exchange(current->retry_filter, false)) {
                     current->recorded.add("filter:busy");
-                    enabled = false;
+                    *reply = false;
                     return SL_STATUS_OK;
                 }
                 if (current->busy_at_fence) {
@@ -178,7 +190,7 @@ class Coordinator : public Test
                     current->throw_after_fence = true;
                 }
                 current->recorded.add("filter:on");
-                enabled = true;
+                *reply = true;
                 return SL_STATUS_OK;
             });
             bus.connect_typed<event, payload>(event::COMPONENT_CONNECTOR_TX_QUEUE_FLUSH_REQUESTED, [](const payload &) {
@@ -188,8 +200,7 @@ class Coordinator : public Test
                 }
                 return current->flush_status;
             });
-            using flush_payload = zwave_command_class::component_connector_tx_queue_flush_complete_payload_t;
-            bus.connect_typed<event, flush_payload>(event::COMPONENT_CONNECTOR_TX_QUEUE_FLUSH_COMPLETE, [](const flush_payload &) {
+            bus.connect_typed<event, bool>(event::COMPONENT_CONNECTOR_TX_QUEUE_FLUSH_COMPLETE, [](bool) {
                 current->tx_report_dispatched = true;
                 return SL_STATUS_OK;
             });
@@ -327,8 +338,7 @@ class Coordinator : public Test
 
         void flush_completed(bool sessions_remained)
         {
-            using payload     = zwave_command_class::component_connector_tx_queue_flush_complete_payload_t;
-            const auto report = connector.fire_event_async(static_cast<uint32_t>(event::COMPONENT_CONNECTOR_TX_QUEUE_FLUSH_COMPLETE), payload {sessions_remained});
+            const auto report = connector.fire_event_async(static_cast<uint32_t>(event::COMPONENT_CONNECTOR_TX_QUEUE_FLUSH_COMPLETE), sessions_remained);
             EXPECT_EQ(report.wait_for(wait_limit), std::future_status::ready);
         }
 };
@@ -403,13 +413,41 @@ TEST_F(Coordinator, ShutdownWhileAwaitingOtaQuery)
     const bool query_started = recorded.await("ota:query");
     auto shutdown            = std::async(std::launch::async, [&] { return worker->shutdown(); });
     const auto status        = shutdown.wait_for(wait_limit);
+    if (status == std::future_status::ready) {
+        recorded.subscriptions.clear();
+        worker.reset();
+    }
     // Release the mocked connector before checking so the fixture can always join both workers.
     release.set_value();
+    connector.shutdown();
 
     EXPECT_TRUE(query_started);
     EXPECT_EQ(status, std::future_status::ready);
     EXPECT_EQ(shutdown.get(), 0);
     EXPECT_THAT(recorded.snapshot(), ElementsAre("ota:query"));
+}
+
+TEST_F(Coordinator, ShutdownWhileAwaitingFilterReply)
+{
+    prepare_image();
+    std::promise<void> release;
+    filter_query_release = release.get_future();
+
+    start();
+    const bool query_started = recorded.await("filter:query");
+    auto shutdown            = std::async(std::launch::async, [&] { return worker->shutdown(); });
+    const auto status        = shutdown.wait_for(wait_limit);
+    if (status == std::future_status::ready) {
+        recorded.subscriptions.clear();
+        worker.reset();
+    }
+    release.set_value();
+    connector.shutdown();
+
+    EXPECT_TRUE(query_started);
+    EXPECT_EQ(status, std::future_status::ready);
+    EXPECT_EQ(shutdown.get(), 0);
+    EXPECT_THAT(recorded.snapshot(), ElementsAre("filter:query", "filter:on"));
 }
 
 // A second MQTT Start receives a busy report while the first still owns prechecks.
@@ -482,10 +520,31 @@ TEST_F(Coordinator, FailedOtaQueryRefusesStart)
     EXPECT_THAT(recorded.snapshot(), ElementsAre("start:network_busy"));
 }
 
+TEST_F(Coordinator, MissingOtaReplyRefusesStart)
+{
+    missing_ota_reply = true;
+
+    start();
+
+    ASSERT_TRUE(recorded.await("start:network_busy"));
+    EXPECT_THAT(recorded.snapshot(), ElementsAre("start:network_busy"));
+}
+
 // A failed filter request cannot be followed by TX or serial operations.
 TEST_F(Coordinator, FailedFilterRefusesStart)
 {
     filter_status = SL_STATUS_FAIL;
+    prepare_image();
+
+    start();
+
+    ASSERT_TRUE(recorded.await("start:network_busy"));
+    EXPECT_THAT(recorded.snapshot(), ElementsAre("start:network_busy"));
+}
+
+TEST_F(Coordinator, MissingFilterReplyRefusesStart)
+{
+    missing_filter_reply = true;
     prepare_image();
 
     start();

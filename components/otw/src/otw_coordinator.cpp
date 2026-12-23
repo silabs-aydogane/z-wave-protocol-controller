@@ -13,7 +13,6 @@
 
 #include "otw_coordinator.hpp"
 #include "process_shutdown.hpp"
-#include "component_connector_types.hpp"
 #include "log.h"
 
 #include <thread>
@@ -53,12 +52,11 @@ namespace otw
         mqtt_api_.emplace(*images_, *this);
         update_info();
 
-        using payload = zwave_command_class::component_connector_tx_queue_flush_complete_payload_t;
-        connector_.connect_typed<event, payload>(event::COMPONENT_CONNECTOR_TX_QUEUE_FLUSH_COMPLETE, [report = std::weak_ptr(flush_)](const payload &event_report) {
+        connector_.connect_typed<event, bool>(event::COMPONENT_CONNECTOR_TX_QUEUE_FLUSH_COMPLETE, [report = std::weak_ptr(flush_)](bool sessions_remained) {
             if (const auto state = report.lock()) {
                 std::lock_guard lock(state->mutex);
                 if (state->waiting) {
-                    state->sessions_remained = event_report.sessions_remained;
+                    state->sessions_remained = sessions_remained;
                     state->ready.notify_one();
                 }
             }
@@ -243,9 +241,12 @@ namespace otw
         if (stopped()) {
             return {};
         }
-        auto reply = wait_for(connector_.fire_event_async<std::monostate, bool>(static_cast<uint32_t>(request), {}), [this] { return stopped(); });
-        if (reply && reply->first == SL_STATUS_OK) {
-            return reply->second;
+        // The payload owns the reply even if shutdown interrupts this wait.
+        // Read it only after the status future synchronizes with the handler.
+        auto reply        = std::make_shared<std::optional<bool>>();
+        const auto status = wait_for(connector_.fire_event_async(static_cast<uint32_t>(request), reply), [this] { return stopped(); });
+        if (status == SL_STATUS_OK) {
+            return *reply;
         }
         return {};
     }

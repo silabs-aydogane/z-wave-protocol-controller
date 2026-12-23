@@ -25,7 +25,7 @@
 #include "log.h"
 
 #include <string_view>
-#include <variant>
+#include <optional>
 
 namespace ota
 {
@@ -101,11 +101,14 @@ namespace ota
         component_connector connector;
         using common_events_t = zwave_command_class::component_connector_common_events_t;
         // The connector retains handlers after the OTA manager is destroyed.
-        connector.connect_typed<common_events_t, std::monostate, bool>(common_events_t::COMPONENT_CONNECTOR_OTA_HAS_ACTIVE_SESSION, [query = stateMachine.session_activity_query(), pending = std::weak_ptr(pending_starts)](const std::monostate &, bool &active) {
+        connector.connect_typed<common_events_t, std::shared_ptr<std::optional<bool>>>(common_events_t::COMPONENT_CONNECTOR_OTA_HAS_ACTIVE_SESSION, [query = stateMachine.session_activity_query(), pending = std::weak_ptr(pending_starts)](const std::shared_ptr<std::optional<bool>> &reply) {
+            if (!reply) {
+                return SL_STATUS_FAIL;
+            }
             // Check pending MQTT starts first. The worker only decrements after
             // publishing the updated session snapshot.
             const auto starts = pending.lock();
-            active            = (starts && starts->load() != 0) || query();
+            *reply            = (starts && starts->load() != 0) || query();
             return SL_STATUS_OK;
         });
 

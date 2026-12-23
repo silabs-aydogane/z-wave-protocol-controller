@@ -46,15 +46,16 @@ namespace zwave_command_class
         // event from on_new_network_entered when the flag is set.
         COMPONENT_CONNECTOR_FACTORY_RESET_COMPLETE,
         // Z-Wave TX queue and network information control, handled by system_events.
-        // FLUSH_COMPLETE carries component_connector_tx_queue_flush_complete_payload_t.
+        // FLUSH_COMPLETE carries a bool: true if sessions remained after the flush.
         COMPONENT_CONNECTOR_TX_QUEUE_FLUSH_REQUESTED,
         COMPONENT_CONNECTOR_TX_QUEUE_FLUSH_COMPLETE,
         COMPONENT_CONNECTOR_TX_QUEUE_REOPEN_REQUESTED,
         COMPONENT_CONNECTOR_NETWORK_INFORMATION_REFRESH_REQUESTED,
         // MQTT request filter control, handled by system_events: while on, mqtt_handler drops every incoming MQTT message (NCP firmware update).
+        // FILTER_ON carries shared_ptr<optional<bool>>; the handler fills it before acknowledging dispatch.
         COMPONENT_CONNECTOR_MQTT_REQUEST_FILTER_ON,
         COMPONENT_CONNECTOR_MQTT_REQUEST_FILTER_OFF,
-        // Request/reply: std::monostate payload, bool result. Includes passive OTA sessions.
+        // Carries shared_ptr<optional<bool>>; the handler fills it before acknowledging dispatch. Includes passive OTA sessions.
         COMPONENT_CONNECTOR_OTA_HAS_ACTIVE_SESSION
     };
 }  // namespace zwave_command_class

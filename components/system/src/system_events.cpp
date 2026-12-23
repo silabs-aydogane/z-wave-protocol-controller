@@ -26,6 +26,8 @@
 #include "log.h"
 #include <string_view>
 #include <cstring>
+#include <memory>
+#include <optional>
 #include <variant>
 
 [[maybe_unused]] static constexpr std::string_view LOG_TAG = "system";
@@ -85,8 +87,11 @@ sl_status_t system_events::initialize()
     connector.connect_typed<events, std::monostate>(events::COMPONENT_CONNECTOR_TX_QUEUE_FLUSH_REQUESTED, [](const std::monostate &) { return zwave_tx_process_flush_queue(&system_events::on_tx_queue_flushed); });
     connector.connect_typed<zwave_command_class::component_connector_common_events_t>(zwave_command_class::component_connector_common_events_t::COMPONENT_CONNECTOR_TX_QUEUE_REOPEN_REQUESTED, []() { zwave_tx_process_open_tx_queue(); });
     connector.connect_typed<zwave_command_class::component_connector_common_events_t>(zwave_command_class::component_connector_common_events_t::COMPONENT_CONNECTOR_NETWORK_INFORMATION_REFRESH_REQUESTED, []() { zwave_network_management_refresh_network_information(); });
-    connector.connect_typed<events, std::monostate, bool>(events::COMPONENT_CONNECTOR_MQTT_REQUEST_FILTER_ON, [](const std::monostate &, bool &enabled) {
-        enabled = zwave_component::mqtt_handler::get_instance().try_enable_request_filter();
+    connector.connect_typed<events, std::shared_ptr<std::optional<bool>>>(events::COMPONENT_CONNECTOR_MQTT_REQUEST_FILTER_ON, [](const std::shared_ptr<std::optional<bool>> &reply) {
+        if (!reply) {
+            return SL_STATUS_FAIL;
+        }
+        *reply = zwave_component::mqtt_handler::get_instance().try_enable_request_filter();
         return SL_STATUS_OK;
     });
     connector.connect_typed<events>(events::COMPONENT_CONNECTOR_MQTT_REQUEST_FILTER_OFF, []() { zwave_component::mqtt_handler::get_instance().disable_request_filter(); });
@@ -216,11 +221,8 @@ sl_status_t system_events::on_factory_reset_step()
 
 void system_events::on_tx_queue_flushed(bool sessions_remained)
 {
-    zwave_command_class::component_connector_tx_queue_flush_complete_payload_t payload;
-    payload.sessions_remained = sessions_remained;
-
     component_connector connector;
-    connector.fire_event(static_cast<uint32_t>(zwave_command_class::component_connector_common_events_t::COMPONENT_CONNECTOR_TX_QUEUE_FLUSH_COMPLETE), payload);
+    connector.fire_event(static_cast<uint32_t>(zwave_command_class::component_connector_common_events_t::COMPONENT_CONNECTOR_TX_QUEUE_FLUSH_COMPLETE), sessions_remained);
 }
 
 void system_events::on_node_exclusion_started(zwave_node_id_t node_id)

@@ -19,7 +19,7 @@
 #include "zwave_association_toolbox.h"
 #include <gtest/gtest.h>
 #include <future>
-#include <variant>
+#include <optional>
 
 namespace
 {
@@ -210,19 +210,23 @@ namespace
         component_connector connector;
         using Events       = zwave_command_class::component_connector_common_events_t;
         const auto request = [&] {
-            auto reply = connector.fire_event_async<std::monostate, bool>(static_cast<uint32_t>(Events::COMPONENT_CONNECTOR_OTA_HAS_ACTIVE_SESSION), {});
+            auto result = std::make_shared<std::optional<bool>>();
+            auto reply  = connector.fire_event_async(static_cast<uint32_t>(Events::COMPONENT_CONNECTOR_OTA_HAS_ACTIVE_SESSION), result);
             connector.run();
-            const auto result = reply.get();
-            EXPECT_EQ(result.first, SL_STATUS_OK);
-            EXPECT_FALSE(result.second);
+            ASSERT_EQ(reply.wait_for(std::chrono::seconds(1)), std::future_status::ready);
+            EXPECT_EQ(reply.get(), SL_STATUS_OK);
+            EXPECT_EQ(*result, std::optional(false));
         };
         {
             update_manager manager;
             // A mismatched payload must be rejected by the registered typed handler;
             // this distinguishes registration from the connector's no-handler default.
-            auto invalid = connector.fire_event_async<int, bool>(static_cast<uint32_t>(Events::COMPONENT_CONNECTOR_OTA_HAS_ACTIVE_SESSION), 0);
+            auto invalid = connector.fire_event_async(static_cast<uint32_t>(Events::COMPONENT_CONNECTOR_OTA_HAS_ACTIVE_SESSION), 0);
             connector.run();
-            EXPECT_EQ(invalid.get().first, SL_STATUS_FAIL);
+            EXPECT_EQ(invalid.get(), SL_STATUS_FAIL);
+            auto null_reply = connector.fire_event_async(static_cast<uint32_t>(Events::COMPONENT_CONNECTOR_OTA_HAS_ACTIVE_SESSION), std::shared_ptr<std::optional<bool>> {});
+            connector.run();
+            EXPECT_EQ(null_reply.get(), SL_STATUS_FAIL);
             request();
         }
         request();
@@ -243,11 +247,12 @@ namespace
 
         // Run only the connector. No session has been created by the OTA worker yet.
         using Events = zwave_command_class::component_connector_common_events_t;
-        auto reply   = connector.fire_event_async<std::monostate, bool>(static_cast<uint32_t>(Events::COMPONENT_CONNECTOR_OTA_HAS_ACTIVE_SESSION), {});
+        auto result  = std::make_shared<std::optional<bool>>();
+        auto reply   = connector.fire_event_async(static_cast<uint32_t>(Events::COMPONENT_CONNECTOR_OTA_HAS_ACTIVE_SESSION), result);
         connector.run();
-        const auto result = reply.get();
-        EXPECT_EQ(result.first, SL_STATUS_OK);
-        EXPECT_TRUE(result.second);
+        ASSERT_EQ(reply.wait_for(std::chrono::seconds(1)), std::future_status::ready);
+        EXPECT_EQ(reply.get(), SL_STATUS_OK);
+        EXPECT_EQ(*result, std::optional(true));
         EXPECT_FALSE(manager.event_queue.empty());
     }
 }  // namespace
