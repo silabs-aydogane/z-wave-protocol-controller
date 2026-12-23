@@ -19,7 +19,7 @@
 namespace otw
 {
     namespace fs = std::filesystem;
-    filesystem_image_store::filesystem_image_store(fs::path directory, size_t maximum) : directory(std::move(directory)), maximum(maximum) {}
+    filesystem_image_store::filesystem_image_store(fs::path directory) : directory(std::move(directory)) {}
     bool image_store::valid_name(const std::string &name)
     {
         return name.size() > 4 && name.find_first_of("/\\") == std::string::npos && name.find('\0') == std::string::npos && name.find("..") == std::string::npos && fs::path(name).extension() == ".gbl";
@@ -32,7 +32,7 @@ namespace otw
         if (data.empty()) {
             return image_status::write_failed;
         }
-        if (data.size() > maximum) {
+        if (data.size() > max_image_size) {
             return image_status::image_too_large;
         }
         std::error_code ec;

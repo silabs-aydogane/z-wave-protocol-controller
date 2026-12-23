@@ -179,7 +179,7 @@ namespace otw
                 status = image_status::invalid_image_name;
             } else if (payload.contains("data") && payload["data"].is_array()) {
                 const auto &data = payload["data"];
-                if (data.size() > images.max_image_size()) {
+                if (data.size() > max_image_size) {
                     status = image_status::image_too_large;
                 } else {
                     bool valid = true;

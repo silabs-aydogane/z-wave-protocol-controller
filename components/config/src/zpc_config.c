@@ -55,7 +55,6 @@ static char zpc_rf_region_config_description[512];
 #define DEFAULT_OTA_CACHE_PATH                              "/tmp/ota_cache"
 #define DEFAULT_OTW_AUTO_UPDATE_DELAY                       20
 #define DEFAULT_OTW_CACHE_PATH                              "/tmp/otw_cache"
-#define DEFAULT_OTW_MAX_IMAGE_SIZE                          10485760
 #define ZPC_DEVICE_ID_MAX_HEX_CHARS                         (0x1FU * 2U)
 
 // Config keys
@@ -81,7 +80,6 @@ static char zpc_rf_region_config_description[512];
 #define ZPC_OTW_IMAGE_PATH                "zpc.otw_image_path"
 #define ZPC_OTW_AUTO_UPDATE_DELAY         "zpc.otw_auto_update_delay"
 #define ZPC_OTW_CACHE_PATH                "zpc.otw_cache_path"
-#define ZPC_OTW_MAX_IMAGE_SIZE            "zpc.otw_max_image_size"
 #define ZPC_OTA_CACHE_PATH                "zpc.ota_cache_path"
 
 #define ZPC_NETWORK_KEYS_DUMP_ENABLE                "security.network_keys_dump_enable"
@@ -217,7 +215,6 @@ int zpc_config_init()
     status |= config_add_string(ZPC_OTW_IMAGE_PATH, "Host GBL image for automatic NCP firmware update", "");
     status |= config_add_int(ZPC_OTW_AUTO_UPDATE_DELAY, "Delay in seconds after startup before automatic NCP firmware update", DEFAULT_OTW_AUTO_UPDATE_DELAY);
     status |= config_add_string(ZPC_OTW_CACHE_PATH, "OTW cache path", DEFAULT_OTW_CACHE_PATH);
-    status |= config_add_int(ZPC_OTW_MAX_IMAGE_SIZE, "Maximum OTW image size in bytes", DEFAULT_OTW_MAX_IMAGE_SIZE);
     status |= config_add_string(ZPC_OTA_CACHE_PATH, "OTA cache path", DEFAULT_OTA_CACHE_PATH);
 
     status |= config_add_bool(ZPC_NETWORK_KEYS_DUMP_ENABLE,
@@ -339,10 +336,6 @@ sl_status_t zpc_config_fixt_setup()
         status |= CONFIG_STATUS_ERROR;
     }
     status |= config_get_as_string(ZPC_OTW_CACHE_PATH, &config.otw_cache_path);
-    status |= config_get_as_int(ZPC_OTW_MAX_IMAGE_SIZE, &config.otw_max_image_size);
-    if (config.otw_max_image_size < 0) {
-        status |= CONFIG_STATUS_ERROR;
-    }
     status |= config_get_as_string(ZPC_OTA_CACHE_PATH, &config.ota_cache_path);
 
     status |= config_get_as_bool(ZPC_NETWORK_KEYS_DUMP_ENABLE, &config.network_keys_dump_enable);

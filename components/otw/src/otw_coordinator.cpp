@@ -48,7 +48,7 @@ namespace otw
     sl_status_t coordinator::initialize()
     {
         config_ = settings_();
-        images_.emplace(config_.image_directory, config_.max_image_size);
+        images_.emplace(config_.image_directory);
         mqtt_api_.emplace(*images_, *this);
         update_info();
 

@@ -24,7 +24,6 @@ namespace otw
 {
     struct coordinator_settings {
             std::filesystem::path image_directory;
-            size_t max_image_size;
             bool auto_update = false;
             std::filesystem::path image_path;
             std::chrono::seconds auto_update_delay {20};

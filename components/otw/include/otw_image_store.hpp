@@ -14,6 +14,7 @@
 #ifndef OTW_IMAGE_STORE_HPP
 #define OTW_IMAGE_STORE_HPP
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -21,6 +22,8 @@
 
 namespace otw
 {
+    inline constexpr size_t max_image_size = 10 * 1024 * 1024;
+
     enum class image_status { success, invalid_image_name, image_too_large, write_failed, image_not_found };
     class image_store
     {
@@ -30,24 +33,18 @@ namespace otw
             virtual image_status store(const std::string &name, const std::vector<uint8_t> &data) = 0;
             virtual std::vector<std::string> list()                                               = 0;
             virtual image_status remove(const std::string &name)                                  = 0;
-            virtual size_t max_image_size() const                                                 = 0;
     };
     class filesystem_image_store : public image_store
     {
         public:
             // Construct during initialize(), after configuration has been loaded.
-            filesystem_image_store(std::filesystem::path directory, size_t maximum);
+            explicit filesystem_image_store(std::filesystem::path directory);
             image_status store(const std::string &name, const std::vector<uint8_t> &data) override;
             std::vector<std::string> list() override;
             image_status remove(const std::string &name) override;
-            size_t max_image_size() const override
-            {
-                return maximum;
-            }
 
         private:
             std::filesystem::path directory;
-            size_t maximum;
     };
 }  // namespace otw
 

@@ -8,7 +8,7 @@ Use a 700- or 800-series NCP with the Gecko UART XMODEM OTW bootloader and a sig
 
 The bootloader enforces upgrade-only versions and the same 16-byte application product ID. This application product ID differs from the Z-Wave product identification fields in `Info`. Prebuilt images crossing 7.19 → 7.20 or 7.20 → 7.21+ can fail because their application product ID changed. Obtain a compatible image before attempting those upgrades.
 
-ZPC checks the `.gbl` extension, file readability and initial GBL tag (`EB 17 A6 03`). It does not compare firmware versions, verify signatures or decide product compatibility. The bootloader makes those decisions. Rejection before program data is written can preserve the existing application. A later transfer failure can leave no runnable application.
+ZPC checks the `.gbl` extension, file readability, size and initial GBL tag (`EB 17 A6 03`). Like OTA, OTW has a fixed maximum image size of 10 MiB (10485760 bytes), which cannot be configured. This limit applies to MQTT uploads, cached images and automatic host images. Exactly 10 MiB is allowed; larger files are rejected before reading their contents or touching the NCP. ZPC does not compare firmware versions, verify signatures or decide product compatibility. The bootloader makes those decisions. Rejection before program data is written can preserve the existing application. A later transfer failure can leave no runnable application.
 
 Serial is the supported deployment path. A transparent TCP-to-UART bridge that preserves the connection across reboot may work, but OTW over IP and USB devices that re-enumerate on reboot have not been verified.
 
@@ -22,7 +22,6 @@ zpc:
   otw_image_path: ''
   otw_auto_update_delay: 20
   otw_cache_path: '/tmp/otw_cache'
-  otw_max_image_size: 10485760
 ```
 
 | Option (CLI name) | Default | Meaning |
@@ -31,7 +30,6 @@ zpc:
 | `zpc.otw_image_path` | empty string | Set the host path to the automatic update's `.gbl` file. ZPC must be able to read it. |
 | `zpc.otw_auto_update_delay` | `20` | Set the delay in seconds from OTW worker startup. Zero makes the attempt immediately due. Negative values fail configuration. |
 | `zpc.otw_cache_path` | `/tmp/otw_cache` | Set the directory for images uploaded over MQTT. ZPC needs write permission. |
-| `zpc.otw_max_image_size` | `10485760` | Set the maximum MQTT image size in bytes (10 MiB by default). Zero rejects nonempty uploads. Negative values fail configuration. This limit does not bound the automatic host file. |
 
 Enable automatic updates by setting `otw_auto_update: true` and `otw_image_path` to a compatible host file. Start ZPC with `zpc --conf /path/to/config.yaml`. The automatic image need not be in the MQTT cache. The old `zpc.ncp_update` and `zpc.ncp_version` options have been removed.
 
@@ -51,7 +49,7 @@ All topics below are relative to `zpc/<home_id>/OTW/`, using the running control
 
 `image_name` is a filename ending in lowercase `.gbl`, with a nonempty stem and no slash, backslash, NUL or `..`. `Start` uses this name in the OTW cache, never a host path. Upload transfers the entire image in one JSON message as a nonempty array of integers from 0 through 255. Configure broker/client message limits for the JSON payload, which is larger than the binary file. Upload replaces an existing name atomically and does not validate the GBL contents. `Start` performs the header check.
 
-Image operation failures have `{"status":"fail","reason":"..."}`. Upload reasons are `invalid_image_name`, `image_too_large` and `write_failed`. Malformed/missing/empty byte arrays also produce `write_failed`. Remove reasons are `invalid_image_name`, `image_not_found` and `write_failed`. Listing an absent or unreadable directory can return an empty array. The list is not a validation of image contents.
+Image operation failures have `{"status":"fail","reason":"..."}`. Upload reasons are `invalid_image_name`, `image_too_large` and `write_failed`. Uploads exceeding 10 MiB produce `image_too_large`; oversized cached or automatic host images produce `invalid_image` when preparing an update. Malformed/missing/empty byte arrays also produce `write_failed`. Remove reasons are `invalid_image_name`, `image_not_found` and `write_failed`. Listing an absent or unreadable directory can return an empty array. The list is not a validation of image contents.
 
 Start refusal reasons are `image_not_found`, `invalid_image`, `not_supported`, `ota_in_progress`, `network_busy`, `already_running` and `serial_error`. `ota_in_progress` also includes `detail` advising `OTA/Abort`. Malformed Start payloads yield `invalid_image`. A valid Start receives `{"status":"fail","reason":"already_running"}` while an earlier request is still being checked, without queuing another update. Once the MQTT request filter is enabled, incoming commands receive no reply. During shutdown, Start requests receive no reply. Admission success does not mean flashing succeeded.
 

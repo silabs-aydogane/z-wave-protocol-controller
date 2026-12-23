@@ -503,6 +503,37 @@ TEST_F(session_test, EmptyImage)
     EXPECT_TRUE(prepared.empty());
 }
 
+TEST_F(session_test, OversizedImageRejectedBeforeHeaderOrControllerQueries)
+{
+    const temporary_image file(image);
+    std::filesystem::resize_file(file.path, 10 * 1024 * 1024 + 1);
+    std::vector<uint8_t> prepared = image;
+    const auto outcome            = session.prepare(file.path, prepared);
+    EXPECT_EQ(outcome.status, otw::reason::invalid_image);
+    EXPECT_FALSE(outcome.detail.empty());
+    EXPECT_TRUE(prepared.empty());
+}
+
+TEST_F(session_test, AcceptsExactlyTenMiB)
+{
+    constexpr size_t limit = 10 * 1024 * 1024;
+    const temporary_image file(image);
+    std::filesystem::resize_file(file.path, limit);
+    EXPECT_CALL(boot, is_gbl_image(_)).WillOnce(Invoke([&](const auto &data) {
+        EXPECT_EQ(data.size(), limit);
+        EXPECT_TRUE(std::equal(image.begin(), image.end(), data.begin()));
+        EXPECT_EQ(data.back(), 0);
+        return true;
+    }));
+    EXPECT_CALL(link, info(_, _)).WillOnce(Invoke([](auto &chip, auto &) {
+        chip.chip_type = 7;
+        return SL_STATUS_OK;
+    }));
+    std::vector<uint8_t> prepared;
+    EXPECT_EQ(session.prepare(file.path, prepared).status, otw::reason::success);
+    EXPECT_EQ(prepared.size(), limit);
+}
+
 // A GBL header cannot authorize a file with another extension.
 TEST_F(session_test, WrongImageExtension)
 {

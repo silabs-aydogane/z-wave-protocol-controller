@@ -12,6 +12,7 @@
  *****************************************************************************/
 
 #include "otw_session.hpp"
+#include "otw_image_store.hpp"
 #include "zwapi_func_ids.h"
 #include "zwapi_session.h"
 #include <algorithm>
@@ -174,6 +175,9 @@ namespace otw
         const auto length = file.tellg();
         if (length <= 0 || static_cast<uintmax_t>(length) > std::numeric_limits<size_t>::max() || length > std::numeric_limits<std::streamsize>::max()) {
             return {reason::invalid_image, {}, "The image is empty or unreadable."};
+        }
+        if (static_cast<uintmax_t>(length) > max_image_size) {
+            return {reason::invalid_image, {}, "The image exceeds the maximum size of 10 MiB."};
         }
         std::vector<uint8_t> candidate(static_cast<size_t>(length));
         file.seekg(0);

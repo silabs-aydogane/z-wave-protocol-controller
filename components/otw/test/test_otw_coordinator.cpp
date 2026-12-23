@@ -227,12 +227,12 @@ class Coordinator : public Test
             auto pattern = (std::filesystem::temp_directory_path() / "otw-coordinator-XXXXXX").string();
             ASSERT_NE(mkdtemp(pattern.data()), nullptr);
             directory = pattern;
-            filesystem_image_store store(directory, image.size());
+            filesystem_image_store store(directory);
             ASSERT_EQ(store.store(image_name, image), image_status::success);
 
             worker = std::make_unique<coordinator>(
               link,
-              [this] { return coordinator_settings {directory, image.size()}; },
+              [this] { return coordinator_settings {directory}; },
               [this] {
                   if (throw_after_fence.exchange(false)) {
                       throw std::runtime_error("Activity check failed after MQTT fence");
@@ -255,7 +255,7 @@ class Coordinator : public Test
             recorded.subscriptions.clear();  // Drop callbacks belonging to the previous test worker.
             worker = std::make_unique<coordinator>(
               link,
-              [this, path, delay, enabled] { return coordinator_settings {directory, image.size(), enabled, path, delay}; },
+              [this, path, delay, enabled] { return coordinator_settings {directory, enabled, path, delay}; },
               [this] { return network_busy.load(); },
               [this] { recorded.add("connection:lost"); },
               [this](gecko_btl::transport &) { return std::move(boot); },
@@ -507,6 +507,16 @@ TEST_F(Coordinator, MissingImageRefused)
 
     ASSERT_TRUE(recorded.await("start:image_not_found"));
     EXPECT_THAT(recorded.snapshot(), ElementsAre("start:image_not_found"));
+}
+
+TEST_F(Coordinator, OversizedCachedImageRefusedBeforeTrafficChanges)
+{
+    std::filesystem::resize_file(directory / image_name, 10 * 1024 * 1024 + 1);
+    start();
+    ASSERT_TRUE(recorded.await("start:invalid_image"));
+    ASSERT_EQ(worker->shutdown(), 0);
+    EXPECT_THAT(recorded.snapshot(), ElementsAre("start:invalid_image"));
+    EXPECT_FALSE(threading::threading::is_kill_switch_activated());
 }
 
 // If the active OTA query fails, admission cannot establish that a flash is safe.
@@ -909,6 +919,20 @@ TEST_F(Coordinator, AutoEmptyPathRefused)
     worker->shutdown();
     EXPECT_FALSE(threading::threading::is_kill_switch_activated());
 }
+
+TEST_F(Coordinator, AutoOversizedHostImageRefusedBeforeTrafficChanges)
+{
+    std::filesystem::resize_file(directory / image_name, 10 * 1024 * 1024 + 1);
+    automatic_worker(directory / image_name, std::chrono::seconds(0));
+    worker->start();
+    ASSERT_TRUE(recorded.await("done:invalid_image"));
+    ASSERT_EQ(worker->shutdown(), 0);
+    auto events = recorded.snapshot();
+    events.erase(std::remove(events.begin(), events.end(), "clock:read"), events.end());
+    EXPECT_THAT(events, ElementsAre("done:invalid_image"));
+    EXPECT_FALSE(threading::threading::is_kill_switch_activated());
+}
+
 // Host paths bypass the cache filename rule and use the same session/reconnect path.
 TEST_F(Coordinator, AutoHostImageUsesSession)
 {

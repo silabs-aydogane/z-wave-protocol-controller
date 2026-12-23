@@ -107,7 +107,6 @@ typedef struct {
         ///< OTA cache path, writable location where we can cache OTA images
         const char *ota_cache_path;
         const char *otw_cache_path;
-        int otw_max_image_size;
         bool otw_auto_update;
         const char *otw_image_path;
         int otw_auto_update_delay;
