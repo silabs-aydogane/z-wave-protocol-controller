@@ -177,14 +177,17 @@ namespace otw
                     status = image_status::image_too_large;
                 } else {
                     bool valid = true;
+                    std::vector<uint8_t> bytes;
+                    bytes.reserve(data.size());
                     for (const auto &byte: data) {
                         if (!byte.is_number_integer() || byte < 0 || byte > 255) {
                             valid = false;
                             break;
                         }
+                        bytes.push_back(byte.get<uint8_t>());
                     }
-                    if (valid && !data.empty()) {
-                        status = images.store(payload["image_name"].get<std::string>(), data.get<std::vector<uint8_t>>());
+                    if (valid && !bytes.empty()) {
+                        status = images.store(payload["image_name"].get<std::string>(), bytes);
                     }
                 }
             }
