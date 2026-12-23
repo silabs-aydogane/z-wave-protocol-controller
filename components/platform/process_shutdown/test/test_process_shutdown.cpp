@@ -16,8 +16,81 @@
 #include <gtest/gtest.h>
 #include <csignal>
 #include <cstdlib>
+#include <cerrno>
+#include <dlfcn.h>
 #include <thread>
 #include <unistd.h>
+
+namespace
+{
+    int failing_signal = 0;
+}
+
+extern "C" int sigaction(int signal, const struct sigaction *action, struct sigaction *previous)
+{
+    if (signal == failing_signal) {
+        errno = EINVAL;
+        return -1;
+    }
+    using sigaction_function         = int (*)(int, const struct sigaction *, struct sigaction *);
+    static const auto real_sigaction = reinterpret_cast<sigaction_function>(dlsym(RTLD_NEXT, "sigaction"));
+    if (real_sigaction == nullptr) {
+        _exit(1);
+    }
+    return real_sigaction(signal, action, previous);
+}
+
+TEST(StopSignals, HandlerInstallationFailureIsReported)
+{
+    for (const int signal: {SIGINT, SIGTERM}) {
+        EXPECT_EXIT(
+          {
+              failing_signal = signal;
+              std::exit(process_shutdown::setup_stop_signals() == SL_STATUS_FAIL ? 0 : 1);
+          },
+          testing::ExitedWithCode(0),
+          "");
+    }
+}
+
+TEST(StopSignals, IdlePollingAndCriticalOperationCompletionDoNotStop)
+{
+    EXPECT_EXIT(
+      {
+          process_shutdown::poll_stop_signals();
+          if (process_shutdown::stop_requested() || process_shutdown::stop_now() || threading::threading::is_kill_switch_activated())
+              _exit(1);
+          if (!process_shutdown::try_begin_critical_operation() || process_shutdown::try_begin_critical_operation())
+              _exit(1);
+          process_shutdown::poll_stop_signals();
+          if (process_shutdown::stop_now() || threading::threading::is_kill_switch_activated())
+              _exit(1);
+          process_shutdown::end_critical_operation();
+          process_shutdown::poll_stop_signals();
+          std::exit(!process_shutdown::critical_operation_running() && !process_shutdown::stop_now() && !threading::threading::is_kill_switch_activated() ? 0 : 1);
+      },
+      testing::ExitedWithCode(0),
+      "");
+}
+
+TEST(StopSignals, NullWarningStillDefersShutdownUntilCompletion)
+{
+    EXPECT_EXIT(
+      {
+          if (process_shutdown::setup_stop_signals() != SL_STATUS_OK || !process_shutdown::try_begin_critical_operation(nullptr))
+              _exit(1);
+          raise(SIGTERM);
+          process_shutdown::poll_stop_signals();
+          process_shutdown::poll_stop_signals();
+          if (!process_shutdown::stop_requested() || process_shutdown::stop_now() || threading::threading::is_kill_switch_activated())
+              _exit(1);
+          process_shutdown::end_critical_operation();
+          process_shutdown::poll_stop_signals();
+          std::exit(process_shutdown::stop_now() && threading::threading::is_kill_switch_activated() ? 0 : 1);
+      },
+      testing::ExitedWithCode(0),
+      "");
+}
 
 // Real installed handlers handle either idle signal without allowing later admission.
 TEST(StopSignals, IdleSignalStops)
