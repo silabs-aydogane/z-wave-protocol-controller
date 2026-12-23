@@ -103,7 +103,8 @@ namespace zwave_component
                     if (result == 0) {
                         return 0;
                     }
-                    if ((pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
+                    // A hangup can coexist with unread bytes; drain them before reporting EOF.
+                    if ((pfd.revents & (POLLERR | POLLNVAL)) != 0 || ((pfd.revents & POLLHUP) != 0 && (pfd.revents & POLLIN) == 0)) {
                         return -1;
                     }
                     ssize_t count;

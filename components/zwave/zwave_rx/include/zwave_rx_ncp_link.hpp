@@ -30,7 +30,7 @@ namespace zwave_component
             /// Sends the auto programming command, then makes Z-Wave RX release the port.
             virtual sl_status_t enter_bootloader()                        = 0;
             virtual sl_status_t write(const uint8_t *data, size_t length) = 0;
-            /// @returns the number of bytes read, 0 on timeout, -1 on error or hang-up.
+            /// @returns the number of bytes read (including buffered bytes at hang-up), 0 on timeout, -1 on error or drained hang-up.
             virtual int read(uint8_t *buffer, size_t size, uint32_t timeout_ms) = 0;
             /// Reopens the Z-Wave API and resumes Z-Wave RX. Must run on the thread that called enter_bootloader().
             virtual sl_status_t reconnect() = 0;

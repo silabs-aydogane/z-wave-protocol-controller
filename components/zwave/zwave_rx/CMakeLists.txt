@@ -16,3 +16,7 @@ target_link_libraries(zwave_rx
           threading
           main
   PUBLIC  config)
+
+if(UNIT_TEST)
+  add_subdirectory(test)
+endif()
