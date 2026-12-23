@@ -36,12 +36,6 @@ namespace otw
             switch (status) {
                 case reason::success:
                     return "success";
-                case reason::ota_in_progress:
-                    return "ota_in_progress";
-                case reason::network_busy:
-                    return "network_busy";
-                case reason::already_running:
-                    return "already_running";
                 case reason::resume_failed:
                     return "resume_failed";
                 case reason::invalid_image:

@@ -86,10 +86,6 @@ zpc:
   # Alternatively, ip connection can be used to connect to the NCP
   # ip_address: '<ip_address>'
   # ip_port: 4901
-  # Opt in to offering this host GBL image once after full startup.
-  otw_auto_update: false
-  otw_image_path: ''
-  otw_auto_update_delay: 20
   # Independent cache for NCP firmware uploads (fixed 10 MiB image limit).
   otw_cache_path: '/tmp/otw_cache'
   # OTA cache path

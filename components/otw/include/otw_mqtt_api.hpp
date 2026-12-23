@@ -52,9 +52,8 @@ namespace otw
             OTWMqttApi(image_store &store, update_requests &requests) : images(store), requests_(requests) {}
             void setup_mqtt_api() override;
             static void publish_progress(update_state state, size_t sent_bytes, size_t total_bytes);
-            // Publish attempted updates after the reconnect attempt. Auto-update
-            // admission refusals may publish immediately without reconnect. The API
-            // remembers the same outcome exposed by Info until process restart.
+            // Publish attempted updates after the reconnect attempt and remember
+            // the same outcome exposed by Info until process restart.
             void publish_completion(const result &outcome, const std::optional<ncp_info> &versions = {});
 
         private:

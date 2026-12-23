@@ -1,6 +1,6 @@
 # OTW NCP firmware update
 
-Over-The-Wire (OTW) updates the controller's Network Co-Processor (NCP) firmware over its existing serial connection. ZPC stays running, publishes progress over MQTT, reconnects to the NCP and continues operation after a successful update. End-node firmware updates use the separate [OTA API](../../ota/docs/ota.md). Their images and sessions are independent.
+Over-The-Wire (OTW) updates the controller's Network Co-Processor (NCP) firmware over its existing serial connection when requested through MQTT. ZPC stays running, publishes progress over MQTT, reconnects to the NCP and continues operation after a successful update. OTW never starts automatically at startup. End-node firmware updates use the separate [OTA API](../../ota/docs/ota.md). Their images and sessions are independent.
 
 ## Prerequisites
 
@@ -8,32 +8,26 @@ Use a 700- or 800-series NCP with the Gecko UART XMODEM OTW bootloader and a sig
 
 The bootloader enforces upgrade-only versions and the same 16-byte application product ID. This application product ID differs from the Z-Wave product identification fields in `Info`. Prebuilt images crossing 7.19 → 7.20 or 7.20 → 7.21+ can fail because their application product ID changed. Obtain a compatible image before attempting those upgrades.
 
-ZPC checks the `.gbl` extension, file readability, size and initial GBL tag (`EB 17 A6 03`). Like OTA, OTW has a fixed maximum image size of 10 MiB (10485760 bytes), which cannot be configured. This limit applies to MQTT uploads, cached images and automatic host images. Exactly 10 MiB is allowed; larger files are rejected before reading their contents or touching the NCP. ZPC does not compare firmware versions, verify signatures or decide product compatibility. The bootloader makes those decisions. Rejection before program data is written can preserve the existing application. A later transfer failure can leave no runnable application.
+ZPC checks the `.gbl` extension, file readability, size and initial GBL tag (`EB 17 A6 03`). Like OTA, OTW has a fixed maximum image size of 10 MiB (10485760 bytes), which cannot be configured. This limit applies to MQTT uploads and cached images. Exactly 10 MiB is allowed; larger files are rejected before reading their contents or touching the NCP. ZPC does not compare firmware versions, verify signatures or decide product compatibility. The bootloader makes those decisions. Rejection before program data is written can preserve the existing application. A later transfer failure can leave no runnable application.
 
 Serial is the supported deployment path. A transparent TCP-to-UART bridge that preserves the connection across reboot may work, but OTW over IP and USB devices that re-enumerate on reboot have not been verified.
 
-## Startup configuration
+## Configuration
 
 Merge these settings into the existing `zpc` section of your configuration file, retaining the working serial and MQTT settings.
 
 ```yaml
 zpc:
-  otw_auto_update: false
-  otw_image_path: ''
-  otw_auto_update_delay: 20
   otw_cache_path: '/tmp/otw_cache'
 ```
 
 | Option (CLI name) | Default | Meaning |
 |---|---|---|
-| `zpc.otw_auto_update` | `false` | Offer the host image once after startup when enabled. |
-| `zpc.otw_image_path` | empty string | Set the host path to the automatic update's `.gbl` file. ZPC must be able to read it. |
-| `zpc.otw_auto_update_delay` | `20` | Set the delay in seconds from OTW worker startup. Zero makes the attempt immediately due. Negative values fail configuration. |
 | `zpc.otw_cache_path` | `/tmp/otw_cache` | Set the directory for images uploaded over MQTT. ZPC needs write permission. |
 
-Enable automatic updates by setting `otw_auto_update: true` and `otw_image_path` to a compatible host file. Start ZPC with `zpc --conf /path/to/config.yaml`. The automatic image need not be in the MQTT cache. The old `zpc.ncp_update` and `zpc.ncp_version` options have been removed.
+Start ZPC with `zpc --conf /path/to/config.yaml`, upload an image through `OTW/UploadImage`, and request the update through `OTW/Start`. There is no automatic-update configuration. The old `zpc.ncp_update` and `zpc.ncp_version` options have been removed.
 
-Each process start offers the configured image once, even if that version is already installed. A refusal or failure consumes the attempt. There is no timer retry. An existing end-node OTA session (including one waiting for activation or reconnect) yields `ota_in_progress`. Abort it with `OTA/Abort` before trying OTW manually. Busy network management or factory reset yields `network_busy`. If the timer expires during a manual update, the worker reports `already_running` when it next checks the expired deadline, possibly at the end of the current update. It does not start another transfer. Automatic attempts have no `Start/Report`. Their outcome appears on `Progress/Report` and in `Info`.
+An existing end-node OTA session (including one waiting for activation or reconnect) yields `ota_in_progress`. Abort it with `OTA/Abort` before requesting OTW. Busy network management or factory reset yields `network_busy`.
 
 ## MQTT reference
 
@@ -49,7 +43,7 @@ All topics below are relative to `zpc/<home_id>/OTW/`, using the running control
 
 `image_name` is a filename ending in lowercase `.gbl`, with a nonempty stem and no slash, backslash, NUL or `..`. `Start` uses this name in the OTW cache, never a host path. Upload transfers the entire image in one JSON message as a nonempty array of integers from 0 through 255. Configure broker/client message limits for the JSON payload, which is larger than the binary file. Upload replaces an existing name atomically and does not validate the GBL contents. `Start` performs the header check.
 
-Image operation failures have `{"status":"fail","reason":"..."}`. Upload reasons are `invalid_image_name`, `image_too_large` and `write_failed`. Uploads exceeding 10 MiB produce `image_too_large`; oversized cached or automatic host images produce `invalid_image` when preparing an update. Malformed/missing/empty byte arrays also produce `write_failed`. Remove reasons are `invalid_image_name`, `image_not_found` and `write_failed`. Listing an absent or unreadable directory can return an empty array. The list is not a validation of image contents.
+Image operation failures have `{"status":"fail","reason":"..."}`. Upload reasons are `invalid_image_name`, `image_too_large` and `write_failed`. Uploads exceeding 10 MiB produce `image_too_large`; oversized cached images produce `invalid_image` when preparing an update. Malformed/missing/empty byte arrays also produce `write_failed`. Remove reasons are `invalid_image_name`, `image_not_found` and `write_failed`. Listing an absent or unreadable directory can return an empty array. The list is not a validation of image contents.
 
 Start refusal reasons are `image_not_found`, `invalid_image`, `not_supported`, `ota_in_progress`, `network_busy`, `already_running` and `serial_error`. `ota_in_progress` also includes `detail` advising `OTA/Abort`. Malformed Start payloads yield `invalid_image`. A valid Start receives `{"status":"fail","reason":"already_running"}` while an earlier request is still being checked, without queuing another update. Once the MQTT request filter is enabled, incoming commands receive no reply. During shutdown, Start requests receive no reply. Admission success does not mean flashing succeeded.
 
@@ -64,7 +58,7 @@ A successful `Info/Report` has these fields (without a `status` field).
 | `protocol_version` | string | Protocol major.minor.revision, e.g. `"7.23.1"`. |
 | `protocol_build_number` | integer | Protocol build. |
 | `manufacturer_id`, `product_type`, `product_id` | integer | Z-Wave product identifiers. |
-| `last_outcome` | object or null | Last completed manual or automatic outcome in this process. Initially null. Not persisted across restarts. |
+| `last_outcome` | object or null | Last completed update outcome in this process. Initially null. Not persisted across restarts. |
 
 If the snapshot is unavailable, Info returns `{"status":"fail","reason":"info_unavailable","last_outcome":null}` (or the previous outcome instead of null). Info is cached, not a fresh serial query.
 
@@ -72,7 +66,7 @@ Live `Progress/Report` messages contain `state`, `sent_bytes`, `total_bytes` and
 
 The final message uses the same topic with a different shape. Success is `{"status":"success","application_version":"7.23","protocol_version":"7.23.1","protocol_build_number":123}` (illustrative versions). Version fields are included when available. Failure is `{"status":"fail","reason":"image_rejected","detail":"The bootloader rejected the image.","bootloader_error":"file error 0x18"}`. `bootloader_error` is included only for bootloader block/file errors. A failure may include `"ncp_in_bootloader":true` when ZPC observed the bootloader. Final messages have no `state`, byte counts or percentage. `last_outcome` has this same final-message shape.
 
-### Manual workflow
+### Update workflow
 
 In Bash or zsh, replace the Home ID and image path below. Use your broker's connection/authentication options in both terminals.
 
@@ -116,17 +110,12 @@ Internally, admission queries use the component connector's existing status-only
 ```mermaid
 sequenceDiagram
     participant Client as MQTT client
-    participant Timer as Startup timer
     participant ZPC
     participant NCP
-    alt Manual update
-        Client->>ZPC: OTW/Start
-    else Automatic update
-        Timer->>ZPC: Automatic deadline
-    end
+    Client->>ZPC: OTW/Start
     ZPC->>ZPC: Check image, OTA and network activity
     ZPC->>ZPC: Filter MQTT and recheck activity
-    opt Manual update admitted
+    opt Update admitted
         ZPC-->>Client: OTW/Start/Report (admitted)
     end
     ZPC->>ZPC: Flush TX
@@ -146,7 +135,6 @@ sequenceDiagram
 
 | Final reason | Meaning |
 |---|---|
-| `ota_in_progress`, `network_busy`, `already_running` | Automatic attempt refused. Resolve activity before a later attempt. |
 | `invalid_image`, `not_supported`, `serial_error` | Invalid image, unsupported controller or communication failure. |
 | `no_bootloader`, `timeout`, `retry_limit` | Menu absent, protocol response timeout or block retry limit reached. |
 | `stuck_in_bootloader`, `application_not_started` | Failed return to the menu or bootloader menu observed after running the application. |
@@ -156,7 +144,7 @@ sequenceDiagram
 | `signature_mismatch`, `invalid_image`, `no_key`, `image_rejected` | File errors `0x45`, `0x4f`, `0x50` or `0x18`. Rejection can reflect version or product rules. Inspect the image's provenance. |
 | `unknown_block_error`, `unknown_file_error` | Unrecognized bootloader error. Inspect `bootloader_error`. |
 
-An automatic missing or unreadable file is reported as `invalid_image`. Bootloader errors include a readable `detail` and raw error line. The line is diagnostic text, not a fixed format to parse. ZPC attempts reconnection after a transfer failure. If that succeeds, it continues running with the available firmware and reports the original failure. If reconnection fails, it reports `resume_failed` for an otherwise successful transfer, or preserves the original failure, then exits through the normal connection-loss path. MQTT queue draining at shutdown is bounded and delivery still depends on the broker connection.
+Bootloader errors include a readable `detail` and raw error line. The line is diagnostic text, not a fixed format to parse. ZPC attempts reconnection after a transfer failure. If that succeeds, it continues running with the available firmware and reports the original failure. If reconnection fails, it reports `resume_failed` for an otherwise successful transfer, or preserves the original failure, then exits through the normal connection-loss path. MQTT queue draining at shutdown is bounded and delivery still depends on the broker connection.
 
 **`ncp_in_bootloader: true` means the NCP may need manual recovery before ZPC can start again.** This flag reflects observed bootloader behavior. A serial failure during upload or while writing the application run command preserves the flag because the bootloader menu was already observed and the run command was not successfully written. Exceptions after menu detection and before the run command succeeds, including progress-reporting exceptions, also report `serial_error` with this flag. A run-command failure preserves any earlier upload failure reason and bootloader diagnostics. Its absence does not prove that an application is runnable. A silent application-start wait is resolved by reconnection. Flash is written during upload, so do not assume a failed transfer preserves the old firmware.
 

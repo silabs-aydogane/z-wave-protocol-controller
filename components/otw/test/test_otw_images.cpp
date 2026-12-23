@@ -326,7 +326,7 @@ TEST_F(Images, StartAdmissionReasons)
     EXPECT_EQ(last_report, json({{"status", "fail"}, {"reason", "info_unavailable"}, {"last_outcome", nullptr}}));
 }
 // The snapshot fields match cached Serial API values, including protocol build.
-TEST_F(Images, InfoUsesSnapshotAndRemembersAutoCompletion)
+TEST_F(Images, InfoUsesSnapshotAndRemembersCompletion)
 {
     filesystem_image_store store(directory);
     update_requests_fake worker;
@@ -350,7 +350,7 @@ TEST_F(Images, InfoUsesSnapshotAndRemembersAutoCompletion)
     auto expected            = versions;
     expected["last_outcome"] = nullptr;
     EXPECT_EQ(last_report, expected);
-    // Auto-update completion has no preceding Start request.
+    // Completion is remembered independently of admission reporting.
     api.publish_completion({}, worker.snapshot);
     const json completion {{"status", "success"}, {"application_version", "7.21"}, {"protocol_version", "7.22.1"}, {"protocol_build_number", 456}};
     EXPECT_EQ(last_report, completion);
@@ -393,9 +393,6 @@ TEST_F(Images, CompletionReasons)
     filesystem_image_store store(directory);
     OTWMqttApi api(store, default_worker);
     const std::map<reason, std::string> reasons {
-      {reason::ota_in_progress, "ota_in_progress"},
-      {reason::network_busy, "network_busy"},
-      {reason::already_running, "already_running"},
       {reason::resume_failed, "resume_failed"},
       {reason::invalid_image, "invalid_image"},
       {reason::not_supported, "not_supported"},

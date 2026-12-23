@@ -25,9 +25,6 @@ namespace otw
 
     enum class reason {
         success,
-        ota_in_progress,
-        network_busy,
-        already_running,
         resume_failed,
         invalid_image,
         not_supported,
